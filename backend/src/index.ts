@@ -5,69 +5,277 @@ import { v4 as uuidv4 } from 'uuid';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import fs from 'fs';
+import path from 'path';
+import { authenticate } from './middleware/auth';
 
 dotenv.config();
 
 const app = express();
 const prisma = new PrismaClient();
 const PORT = process.env.PORT || 5000;
+const JWT_SECRET = process.env.JWT_SECRET || 'rina-secret-key-12345';
+
+// --- IMAGE STORAGE ---
+const UPLOADS_DIR = path.join(__dirname, '../uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+app.use('/uploads', express.static(UPLOADS_DIR));
+
+const saveImage = (base64String: string): string => {
+    if (!base64String || !base64String.startsWith('data:image')) return base64String;
+
+    try {
+        const matches = base64String.match(/^data:image\/([A-Za-z-+/]+);base64,(.+)$/);
+        if (!matches || matches.length !== 3) return base64String;
+
+        const extension = matches[1];
+        const data = Buffer.from(matches[2], 'base64');
+        const fileName = `${uuidv4()}.${extension}`;
+        const filePath = path.join(UPLOADS_DIR, fileName);
+
+        fs.writeFileSync(filePath, data);
+        return `/uploads/${fileName}`;
+    } catch (e) {
+        console.error("Save image error:", e);
+        return base64String;
+    }
+};
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// Basic Heartbeat
+// --- HEALTH CHECK ---
 app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// --- CATEGORIES ---
+// --- AUTHENTICATION (STAFF) ---
+app.post('/api/auth/staff-login', async (req, res) => {
+    const { username, password } = req.body;
+    try {
+        const employee = await prisma.employee.findFirst({
+            where: {
+                OR: [
+                    { username: String(username) },
+                    { email: String(username) }
+                ]
+            }
+        });
+
+        if (!employee || !employee.password) {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+
+        const isMatch = await bcrypt.compare(password, employee.password);
+        if (!isMatch) {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+
+        const token = jwt.sign(
+            { id: employee.id, role: employee.role, department: employee.department, name: employee.name, type: 'staff' },
+            JWT_SECRET,
+            { expiresIn: '24h' }
+        );
+
+        res.json({
+            token,
+            user: {
+                id: employee.id,
+                name: employee.name,
+                role: employee.role,
+                department: employee.department,
+                type: 'staff'
+            }
+        });
+    } catch (error: any) {
+        console.error("Staff Login error:", error);
+        res.status(500).json({ error: 'Login failed' });
+    }
+});
+
+// --- AUTHENTICATION (CUSTOMERS) ---
+app.post('/api/auth/register', async (req, res) => {
+    const { name, email, phone, password } = req.body;
+    try {
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const user = await prisma.user.create({
+            data: { name, email, phone, password: hashedPassword, role: 'customer' }
+        });
+        const token = jwt.sign({ id: user.id, role: user.role, type: 'customer' }, JWT_SECRET, { expiresIn: '24h' });
+        res.status(201).json({ user, token });
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+    const { username, password } = req.body; // username can be email
+    try {
+        const user = await prisma.user.findFirst({
+            where: {
+                OR: [{ email: String(username) }, { username: String(username) }]
+            }
+        });
+
+        if (!user || !(await bcrypt.compare(password, user.password))) {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+
+        const token = jwt.sign({ id: user.id, role: user.role, type: 'customer' }, JWT_SECRET, { expiresIn: '24h' });
+        res.json({ user, token });
+    } catch (error: any) {
+        res.status(500).json({ error: 'Login failed' });
+    }
+});
+
+// --- USER MANAGEMENT ---
+app.get('/api/users', authenticate, async (req, res) => {
+    const users = await prisma.user.findMany();
+    res.json(users);
+});
+
+app.put('/api/users/:id', authenticate, async (req, res) => {
+    try {
+        const updated = await prisma.user.update({
+            where: { id: String(req.params.id) },
+            data: req.body
+        });
+        res.json(updated);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.delete('/api/users/:id', authenticate, async (req, res) => {
+    try {
+        await prisma.user.delete({ where: { id: String(req.params.id) } });
+        res.json({ success: true });
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// --- CATALOG MANAGEMENT (PUBLIC GET, PROTECTED WRITE) ---
 app.get('/api/categories', async (req, res) => {
     const categories = await prisma.category.findMany();
     res.json(categories);
 });
 
-// --- PRODUCTS ---
+app.post('/api/categories', authenticate, async (req, res) => {
+    const { name } = req.body;
+    try {
+        const category = await prisma.category.create({ data: { name } });
+        res.json(category);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.get('/api/brands', async (req, res) => {
+    const brands = await prisma.brand.findMany();
+    res.json(brands);
+});
+
+app.post('/api/brands', authenticate, async (req, res) => {
+    const { name } = req.body;
+    try {
+        const brand = await prisma.brand.create({ data: { name } });
+        res.json(brand);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
 app.get('/api/products', async (req, res) => {
     const products = await prisma.product.findMany({ include: { variants: true } });
     res.json(products);
 });
 
-app.post('/api/products', async (req, res) => {
+app.post('/api/products', authenticate, async (req, res) => {
     const data = req.body;
-    console.log("Creating product with data:", JSON.stringify(data, null, 2));
     try {
+        if (data.image) {
+            data.image = saveImage(data.image);
+        }
         const product = await prisma.product.create({ data });
-        console.log("Product created successfully:", product.id);
         res.json(product);
     } catch (error: any) {
-        console.error("Error creating product:", error);
         if (error.code === 'P1017') {
-            res.status(400).json({ error: 'Database connection closed. The image files might be too large for the server configuration. Please use smaller images.' });
+            res.status(400).json({ error: 'Payload too large or connection closed. Image storage optimized now, please retry.' });
         } else {
             res.status(400).json({ error: error.message });
         }
     }
 });
 
-// --- RESERVATIONS ---
-app.get('/api/reservations', async (req, res) => {
-    const reservations = await prisma.reservation.findMany({
-        include: {
-            variant: {
-                include: {
-                    product: true
-                }
-            },
-            employee: true
+app.patch('/api/products/:id', authenticate, async (req, res) => {
+    const data = req.body;
+    const { id } = req.params;
+    try {
+        if (data.image) {
+            data.image = saveImage(data.image);
         }
-    });
-    res.json(reservations);
+        const updated = await prisma.product.update({
+            where: { id: String(id) },
+            data: data
+        });
+        res.json(updated);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
 });
 
-app.post('/api/batches', async (req, res) => {
-    const { product_variant_id, location_id, quantity_remaining, unit_cost, purchase_date } = req.body;
+app.delete('/api/products/:id', authenticate, async (req, res) => {
+    const { id } = req.params;
+    try {
+        await prisma.product.delete({ where: { id: String(id) } });
+        res.json({ success: true });
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
 
+app.get('/api/variants', async (req, res) => {
+    const variants = await prisma.variant.findMany();
+    res.json(variants);
+});
+
+app.post('/api/variants', authenticate, async (req, res) => {
+    try {
+        const variant = await prisma.variant.create({ data: req.body });
+        res.json(variant);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// --- INVENTORY & LOGISTICS (PROTECTED) ---
+app.get('/api/locations', authenticate, async (req, res) => {
+    const locations = await prisma.location.findMany();
+    res.json(locations);
+});
+
+app.post('/api/locations', authenticate, async (req, res) => {
+    try {
+        const location = await prisma.location.create({ data: req.body });
+        res.json(location);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.get('/api/batches', authenticate, async (req, res) => {
+    const batches = await prisma.inventoryBatch.findMany({
+        include: { variant: { include: { product: true } } }
+    });
+    res.json(batches);
+});
+
+app.post('/api/batches', authenticate, async (req, res) => {
+    const { product_variant_id, location_id, quantity_remaining, unit_cost, purchase_date } = req.body;
     try {
         const result = await prisma.$transaction(async (tx) => {
             const batchId = uuidv4();
@@ -78,33 +286,32 @@ app.post('/api/batches', async (req, res) => {
                     id: batchId,
                     product_variant_id,
                     location_id,
-                    quantity_remaining,
+                    quantity_remaining: Number(quantity_remaining),
                     unit_cost: Number(unit_cost),
                     purchase_date: timestamp,
                     status: 'active'
                 }
             });
 
-            // Create Inventory Transaction
             await tx.inventoryTransaction.create({
                 data: {
                     product_variant_id,
                     batch_id: batchId,
                     location_id,
                     type: 'IN',
-                    quantity: quantity_remaining,
+                    quantity: Number(quantity_remaining),
                     reference_type: 'PURCHASE',
                     reference_id: batchId,
                     created_at: timestamp
                 }
             });
 
-            // Create Journal Entry (Debit Inventory, Credit Accounts Payable for now)
+            // Financial Entry
             const totalValue = Number(unit_cost) * Number(quantity_remaining);
             const journalEntry = await tx.journalEntry.create({
                 data: {
                     date: timestamp,
-                    description: `Stock Purchase - Batch ${batchId}`,
+                    description: `Stock Inbound - Batch ${batchId}`,
                     reference_type: 'BATCH',
                     reference_id: batchId
                 }
@@ -119,80 +326,381 @@ app.post('/api/batches', async (req, res) => {
 
             return batch;
         });
-
         res.status(201).json(result);
     } catch (error: any) {
-        console.error("Batch Creation Error:", error);
         res.status(400).json({ error: error.message });
     }
+});
+
+app.post('/api/adjust-stock', authenticate, async (req, res) => {
+    const { batchId, type, quantity, reason } = req.body;
+    try {
+        const result = await prisma.$transaction(async (tx) => {
+            const batch = await tx.inventoryBatch.findUnique({ where: { id: String(batchId) } });
+            if (!batch) throw new Error("Batch not found");
+
+            const delta = (type === 'damage' || type === 'loss') ? -Math.abs(Number(quantity)) : Math.abs(Number(quantity));
+            const newQty = Math.max(0, batch.quantity_remaining + delta);
+            const actualDelta = newQty - batch.quantity_remaining;
+
+            const updatedBatch = await tx.inventoryBatch.update({
+                where: { id: String(batchId) },
+                data: { quantity_remaining: newQty }
+            });
+
+            const timestamp = new Date();
+            await tx.inventoryTransaction.create({
+                data: {
+                    product_variant_id: batch.product_variant_id,
+                    batch_id: String(batchId),
+                    location_id: batch.location_id,
+                    type: actualDelta > 0 ? 'IN' : 'OUT',
+                    quantity: Math.abs(actualDelta),
+                    reference_type: type.toUpperCase(),
+                    reference_id: String(batchId),
+                    created_at: timestamp
+                }
+            });
+
+            if ((type === 'damage' || type === 'loss') && actualDelta !== 0) {
+                const lossValue = Math.abs(actualDelta) * Number(batch.unit_cost);
+                const journalEntry = await tx.journalEntry.create({
+                    data: {
+                        date: timestamp,
+                        description: `Stock adjustment (${type}) - ${reason}`,
+                        reference_type: 'ADJUSTMENT',
+                        reference_id: String(batchId)
+                    }
+                });
+                await tx.journalEntryItem.createMany({
+                    data: [
+                        { journal_entry_id: journalEntry.id, account_name: `${type.charAt(0).toUpperCase() + type.slice(1)} Expense`, debit: lossValue, credit: 0 },
+                        { journal_entry_id: journalEntry.id, account_name: 'Inventory', debit: 0, credit: lossValue }
+                    ]
+                });
+            }
+            return updatedBatch;
+        });
+        res.json(result);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// --- SALES & RESERVATIONS ---
+app.get('/api/reservations', authenticate, async (req, res) => {
+    const reservations = await prisma.reservation.findMany({
+        include: { variant: { include: { product: true } }, employee: true }
+    });
+    res.json(reservations);
 });
 
 app.post('/api/reservations', async (req, res) => {
+    // PUBLIC API (for customers)
     try {
         const data = req.body;
-        const newReservation = await prisma.reservation.create({
-            data: {
-                customer_name: data.customer_name,
-                customer_phone: data.customer_phone,
-                product_variant_id: data.product_variant_id,
-                notes: data.notes,
-                status: 'pending'
-            }
+        const resv = await prisma.reservation.create({
+            data: { ...data, status: 'pending' }
         });
-        res.status(201).json(newReservation);
-    } catch (error) {
-        res.status(400).json({ error: 'Failed to create reservation' });
-    }
-});
-
-// --- LOCATIONS ---
-app.get('/api/locations', async (req, res) => {
-    const locations = await prisma.location.findMany();
-    res.json(locations);
-});
-
-app.post('/api/locations', async (req, res) => {
-    const data = req.body;
-    try {
-        const location = await prisma.location.create({ data });
-        res.json(location);
+        res.status(201).json(resv);
     } catch (error: any) {
         res.status(400).json({ error: error.message });
     }
 });
 
-// --- BATCHES ---
-app.get('/api/batches', async (req, res) => {
-    const batches = await prisma.inventoryBatch.findMany({
-        include: { variant: { include: { product: true } } }
-    });
-    res.json(batches);
+app.post('/api/prepayments', authenticate, async (req, res) => {
+    const { id, amount, method } = req.body;
+    try {
+        const result = await prisma.$transaction(async (tx) => {
+            const reservation = await tx.reservation.findUnique({ where: { id: String(id) } });
+            if (!reservation) throw new Error("Reservation not found");
+
+            const currentPrepayment = Number(reservation.prepayment_amount || 0);
+            const newPrepayment = currentPrepayment + Number(amount);
+
+            let newStatus = reservation.status;
+            if (reservation.status === 'pending') {
+                newStatus = 'confirmed_prepaid';
+            }
+
+            const updated = await tx.reservation.update({
+                where: { id: String(id) },
+                data: {
+                    prepayment_amount: newPrepayment,
+                    status: newStatus
+                }
+            });
+
+            const timestamp = new Date();
+            const journalEntry = await tx.journalEntry.create({
+                data: { date: timestamp, description: `Prepayment received (${method}) for Reservation ${id}`, reference_type: 'PREPAYMENT', reference_id: id }
+            });
+
+            await tx.journalEntryItem.createMany({
+                data: [
+                    { journal_entry_id: journalEntry.id, account_name: 'Cash', debit: Number(amount), credit: 0 },
+                    { journal_entry_id: journalEntry.id, account_name: 'Customer Deposits', debit: 0, credit: Number(amount) }
+                ]
+            });
+
+            return updated;
+        });
+        res.json(result);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
 });
 
-// --- TRANSACTIONS ---
-app.get('/api/transactions', async (req, res) => {
-    const transactions = await prisma.inventoryTransaction.findMany({
-        include: { variant: { include: { product: true } } }
-    });
-    res.json(transactions);
+app.post('/api/payments', authenticate, async (req, res) => {
+    const { invoiceId, amount, paymentMethod } = req.body;
+    try {
+        const result = await prisma.$transaction(async (tx) => {
+            const invoice = await tx.invoice.findUnique({ where: { id: String(invoiceId) } });
+            if (!invoice) throw new Error("Invoice not found");
+
+            const newPaidAmount = Number(invoice.paid_amount) + Number(amount);
+            const status = newPaidAmount >= Number(invoice.total_amount) ? 'paid' : 'partial';
+
+            const updated = await tx.invoice.update({
+                where: { id: String(invoiceId) },
+                data: { paid_amount: newPaidAmount, status }
+            });
+
+            const payment = await tx.payment.create({
+                data: { invoice_id: String(invoiceId), amount: Number(amount), payment_method: paymentMethod || 'Cash' }
+            });
+
+            // Since our Sale entry natively dumped everything into revenue without splitting AR, 
+            // Logging the cash debit here balances the actual real-world cash drawer flow
+            const timestamp = new Date();
+            const journalEntry = await tx.journalEntry.create({
+                data: { date: timestamp, description: `Payment received (${paymentMethod}) for Invoice ${invoiceId}`, reference_type: 'PAYMENT', reference_id: payment.id }
+            });
+            await tx.journalEntryItem.createMany({
+                data: [
+                    { journal_entry_id: journalEntry.id, account_name: 'Cash', debit: Number(amount), credit: 0 },
+                    { journal_entry_id: journalEntry.id, account_name: 'Accounts Receivable', debit: 0, credit: Number(amount) }
+                ]
+            });
+
+            return updated;
+        });
+        res.json(result);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
 });
 
-// --- JOURNAL ENTRIES ---
-app.get('/api/journal-entries', async (req, res) => {
-    const entries = await prisma.journalEntry.findMany({
-        include: { items: true }
-    });
+app.patch('/api/reservations/:id', authenticate, async (req, res) => {
+    const { id } = req.params;
+    const { status, prepayment } = req.body;
+    try {
+        const result = await prisma.$transaction(async (tx) => {
+            const reservation = await tx.reservation.findUnique({ where: { id: String(id) } });
+            if (!reservation) throw new Error("Reservation not found");
+
+            const prevStatus = reservation.status;
+            const updated = await tx.reservation.update({
+                where: { id: String(id) },
+                data: {
+                    status,
+                    prepayment_amount: prepayment !== undefined ? Number(prepayment) : reservation.prepayment_amount
+                }
+            });
+
+            // Logic to lock/release stock based on status changes
+            if (status === 'reserved' && prevStatus !== 'reserved') {
+                const batches = await tx.inventoryBatch.findMany({
+                    where: { product_variant_id: reservation.product_variant_id, quantity_remaining: { gt: 0 } },
+                    orderBy: { purchase_date: 'asc' }
+                });
+                let needed = 1;
+                const reservedRecords = [];
+                for (const b of batches) {
+                    if (needed <= 0) break;
+                    const avail = b.quantity_remaining - (b.quantity_reserved || 0);
+                    if (avail <= 0) continue;
+                    const taking = Math.min(avail, needed);
+                    await tx.inventoryBatch.update({
+                        where: { id: b.id },
+                        data: { quantity_reserved: { increment: taking } }
+                    });
+                    reservedRecords.push({ batch_id: b.id, quantity: taking });
+                    needed -= taking;
+                }
+                if (needed > 0) throw new Error("Insufficient stock.");
+                await tx.reservation.update({
+                    where: { id: String(id) },
+                    data: { reserved_batches: reservedRecords }
+                });
+            } else if ((status === 'cancelled' || status === 'expired') && prevStatus === 'reserved') {
+                const records = (reservation.reserved_batches as any[]) || [];
+                for (const r of records) {
+                    await tx.inventoryBatch.update({
+                        where: { id: r.batch_id },
+                        data: { quantity_reserved: { decrement: r.quantity } }
+                    });
+                }
+            } else if ((status === 'completed' || status === 'confirmed_paid_fully') && prevStatus !== 'completed' && prevStatus !== 'confirmed_paid_fully' && prevStatus !== 'cancelled' && prevStatus !== 'expired') {
+                // Convert to final sale
+                let reservedBatches = (reservation.reserved_batches as any[]) || [];
+                const variantId = reservation.product_variant_id;
+
+                if (reservedBatches.length === 0) {
+                    // Need to find available batches and reserve them right now
+                    const batches = await tx.inventoryBatch.findMany({
+                        where: { product_variant_id: variantId, quantity_remaining: { gt: 0 } },
+                        orderBy: { purchase_date: 'asc' }
+                    });
+                    let needed = 1;
+                    for (const b of batches) {
+                        if (needed <= 0) break;
+                        const avail = b.quantity_remaining - (b.quantity_reserved || 0);
+                        if (avail <= 0) continue;
+                        const taking = Math.min(avail, needed);
+                        reservedBatches.push({ batch_id: b.id, quantity: taking });
+                        needed -= taking;
+                    }
+                    if (needed > 0) throw new Error("Insufficient stock to finalize sale.");
+                }
+
+                const orderId = uuidv4();
+                const timestamp = new Date();
+                let totalCOGS = 0;
+
+                const variant = await tx.variant.findUnique({
+                    where: { id: variantId },
+                    include: { product: true }
+                });
+                const priceAtTime = Number(variant?.selling_price || variant?.product?.selling_price || 0);
+                const totalRevenue = priceAtTime * (reservedBatches[0]?.quantity || 1);
+
+                await tx.order.create({
+                    data: { id: orderId, customer_id: reservation.customer_name, status: 'completed', total_amount: totalRevenue, created_at: timestamp }
+                });
+
+                const orderItemId = uuidv4();
+                await tx.orderItem.create({
+                    data: { id: orderItemId, order_id: orderId, product_variant_id: variantId, quantity: reservedBatches[0]?.quantity || 1, price_at_time: priceAtTime, cost_at_time: 0 }
+                });
+
+                for (const rb of reservedBatches) {
+                    const batch = await tx.inventoryBatch.findUnique({ where: { id: rb.batch_id } });
+                    if (batch) {
+                        const decrementReserved = prevStatus === 'reserved' ? rb.quantity : 0;
+                        await tx.inventoryBatch.update({
+                            where: { id: rb.batch_id },
+                            data: { quantity_remaining: { decrement: rb.quantity }, quantity_reserved: { decrement: decrementReserved } }
+                        });
+                        totalCOGS += (rb.quantity * Number(batch.unit_cost));
+                        await tx.orderItemBatch.create({
+                            data: { order_item_id: orderItemId, batch_id: batch.id, quantity: rb.quantity, cost_at_time: batch.unit_cost }
+                        });
+                    }
+                }
+
+                await tx.orderItem.update({ where: { id: orderItemId }, data: { cost_at_time: totalCOGS / (reservedBatches[0]?.quantity || 1) } });
+
+                const prepaymentAmount = Number(reservation.prepayment_amount || 0);
+
+                await tx.invoice.create({
+                    data: {
+                        customer_id: reservation.customer_name,
+                        order_id: orderId,
+                        total_amount: totalRevenue,
+                        paid_amount: prepaymentAmount,
+                        status: prepaymentAmount >= totalRevenue ? 'paid' : (prepaymentAmount > 0 ? 'partial' : 'unpaid')
+                    }
+                });
+
+                // J. Entries for Sale
+                const journalEntry = await tx.journalEntry.create({
+                    data: { date: timestamp, description: `Sale from Reservation ${String(id)}`, reference_type: 'SALE', reference_id: orderId }
+                });
+
+                const jeItems = [
+                    { journal_entry_id: journalEntry.id, account_name: 'Accounts Receivable', debit: totalRevenue, credit: 0 },
+                    { journal_entry_id: journalEntry.id, account_name: 'Revenue', debit: 0, credit: totalRevenue },
+                    { journal_entry_id: journalEntry.id, account_name: 'COGS', debit: totalCOGS, credit: 0 },
+                    { journal_entry_id: journalEntry.id, account_name: 'Inventory', debit: 0, credit: totalCOGS }
+                ];
+
+                if (prepaymentAmount > 0) {
+                    jeItems.push({ journal_entry_id: journalEntry.id, account_name: 'Customer Deposits', debit: prepaymentAmount, credit: 0 });
+                    jeItems.push({ journal_entry_id: journalEntry.id, account_name: 'Accounts Receivable', debit: 0, credit: prepaymentAmount });
+                }
+
+                await tx.journalEntryItem.createMany({ data: jeItems });
+            }
+
+            return updated;
+        });
+        res.json(result);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// --- STAFF & TASKS (PROTECTED) ---
+app.get('/api/employees', authenticate, async (req, res) => {
+    const list = await prisma.employee.findMany();
+    res.json(list);
+});
+
+app.post('/api/employees', authenticate, async (req, res) => {
+    try {
+        const data = req.body;
+        if (data.password) data.password = await bcrypt.hash(data.password, 10);
+        const emp = await prisma.employee.create({ data });
+        res.json(emp);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.patch('/api/employees/:id', authenticate, async (req, res) => {
+    const { id } = req.params;
+    try {
+        const data = req.body;
+        if (data.password) data.password = await bcrypt.hash(data.password, 10);
+        const updated = await prisma.employee.update({ where: { id: String(id) }, data });
+        res.json(updated);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.get('/api/tasks', authenticate, async (req, res) => {
+    const tasks = await prisma.employeeTask.findMany();
+    res.json(tasks);
+});
+
+app.post('/api/tasks', authenticate, async (req, res) => {
+    try {
+        const task = await prisma.employeeTask.create({ data: req.body });
+        res.json(task);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+app.patch('/api/tasks/:id', authenticate, async (req, res) => {
+    const { id } = req.params;
+    try {
+        const updated = await prisma.employeeTask.update({ where: { id: String(id) }, data: req.body });
+        res.json(updated);
+    } catch (error: any) {
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// --- ACCOUNTING & STATE ---
+app.get('/api/journal-entries', authenticate, async (req, res) => {
+    const entries = await prisma.journalEntry.findMany({ include: { items: true } });
     res.json(entries);
 });
 
-// --- EMPLOYEES ---
-app.get('/api/employees', async (req, res) => {
-    const employees = await prisma.employee.findMany();
-    res.json(employees);
-});
-
-// --- BULK FETCH (FOR FRONTEND HYDRATION) ---
-app.get('/api/erp/state', async (req, res) => {
+app.get('/api/erp/state', authenticate, async (req, res) => {
     try {
         const [products, variants, batches, transactions, categories, brands, locations, reservations, journalEntries, employees, orders, invoices, payments, tasks] = await Promise.all([
             prisma.product.findMany({ include: { variants: true } }),
@@ -202,7 +710,7 @@ app.get('/api/erp/state', async (req, res) => {
             prisma.category.findMany(),
             prisma.brand.findMany(),
             prisma.location.findMany(),
-            prisma.reservation.findMany(),
+            prisma.reservation.findMany({ include: { variant: { include: { product: true } } } }),
             prisma.journalEntry.findMany({ include: { items: true } }),
             prisma.employee.findMany(),
             prisma.order.findMany({ include: { items: { include: { batches: true } } } }),
@@ -210,624 +718,16 @@ app.get('/api/erp/state', async (req, res) => {
             prisma.payment.findMany(),
             prisma.employeeTask.findMany()
         ]);
-
-        res.json({
-            products,
-            variants,
-            batches,
-            transactions,
-            categories,
-            brands,
-            locations,
-            reservations,
-            journalEntries,
-            employees,
-            orders,
-            invoices,
-            payments,
-            tasks
-        });
+        res.json({ products, variants, batches, transactions, categories, brands, locations, reservations, journalEntries, employees, orders, invoices, payments, tasks });
     } catch (error) {
         console.error("Bulk fetch error:", error);
         res.status(500).json({ error: 'Failed to fetch ERP state' });
     }
 });
 
-// --- AUTHENTICATION ---
-const JWT_SECRET = process.env.JWT_SECRET || 'rina-secret-key-12345';
-
-app.post('/api/auth/register', async (req, res) => {
-    try {
-        const { name, email, phone, password } = req.body;
-
-        // Check if user exists
-        const existing = await prisma.user.findUnique({ where: { email } });
-        if (existing) return res.status(400).json({ error: 'User already exists' });
-
-        const hashedPassword = await bcrypt.hash(password, 10);
-
-        const user = await prisma.user.create({
-            data: { name, email, phone, password: hashedPassword, role: 'customer' }
-        });
-
-        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
-
-        res.status(201).json({ user, token });
-    } catch (error) {
-        console.error("Register error:", error);
-        res.status(500).json({ error: 'Registration failed' });
-    }
-});
-
-app.post('/api/auth/login', async (req, res) => {
-    try {
-        const { username, password } = req.body; // username can be identifier (email/username)
-
-        const user = await prisma.user.findFirst({
-            where: {
-                OR: [
-                    { email: username },
-                    { username: username }
-                ]
-            }
-        });
-
-        if (!user) return res.status(401).json({ error: 'Invalid credentials' });
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) return res.status(401).json({ error: 'Invalid credentials' });
-
-        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
-
-        res.json({ user, token });
-    } catch (error) {
-        console.error("Login error:", error);
-        res.status(500).json({ error: 'Login failed' });
-    }
-});
-
-app.get('/api/users', async (req, res) => {
-    const users = await prisma.user.findMany();
-    res.json(users);
-});
-
-app.patch('/api/products/:id', async (req, res) => {
-    const { id } = req.params;
-    const data = req.body;
-    try {
-        const updatedProduct = await prisma.product.update({
-            where: { id },
-            data: data
-        });
-        res.json(updatedProduct);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.delete('/api/products/:id', async (req, res) => {
-    const { id } = req.params;
-    try {
-        await prisma.product.delete({ where: { id } });
-        res.json({ success: true });
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/variants', async (req, res) => {
-    const data = req.body;
-    console.log("Creating variant with data:", JSON.stringify(data, null, 2));
-    try {
-        const variant = await prisma.variant.create({ data });
-        console.log("Variant created successfully:", variant.id);
-        res.json(variant);
-    } catch (error: any) {
-        console.error("Error creating variant:", error);
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.patch('/api/variants/:id', async (req, res) => {
-    const { id } = req.params;
-    const data = req.body;
-    try {
-        const updatedVariant = await prisma.variant.update({
-            where: { id },
-            data: data
-        });
-        res.json(updatedVariant);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-// --- CATEGORIES & BRANDS ---
-app.get('/api/categories', async (req, res) => {
-    const categories = await prisma.category.findMany();
-    res.json(categories);
-});
-
-app.post('/api/categories', async (req, res) => {
-    const { name } = req.body;
-    try {
-        const category = await prisma.category.create({ data: { name } });
-        res.json(category);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.delete('/api/categories/:id', async (req, res) => {
-    const { id } = req.params;
-    try {
-        await prisma.category.delete({ where: { id } });
-        res.json({ success: true });
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.get('/api/brands', async (req, res) => {
-    const brands = await prisma.brand.findMany();
-    res.json(brands);
-});
-
-app.post('/api/brands', async (req, res) => {
-    const { name } = req.body;
-    try {
-        const brand = await prisma.brand.create({ data: { name } });
-        res.json(brand);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.delete('/api/brands/:id', async (req, res) => {
-    const { id } = req.params;
-    try {
-        await prisma.brand.delete({ where: { id } });
-        res.json({ success: true });
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-// --- EMPLOYEES ---
-app.get('/api/employees', async (req, res) => {
-    const employees = await prisma.employee.findMany();
-    res.json(employees);
-});
-
-app.post('/api/employees', async (req, res) => {
-    const data = req.body;
-    try {
-        const employee = await prisma.employee.create({ data });
-        res.json(employee);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.patch('/api/employees/:id', async (req, res) => {
-    const { id } = req.params;
-    const data = req.body;
-    try {
-        const updatedEmployee = await prisma.employee.update({
-            where: { id },
-            data: data
-        });
-        res.json(updatedEmployee);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.delete('/api/employees/:id', async (req, res) => {
-    const { id } = req.params;
-    try {
-        await prisma.employee.delete({ where: { id } });
-        res.json({ success: true });
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-// --- TASKS ---
-app.post('/api/tasks', async (req, res) => {
-    const data = req.body;
-    try {
-        const task = await prisma.employeeTask.create({ data });
-        res.json(task);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.patch('/api/tasks/:id', async (req, res) => {
-    const { id } = req.params;
-    const { status } = req.body;
-    try {
-        const updatedTask = await prisma.employeeTask.update({
-            where: { id },
-            data: { status }
-        });
-        res.json(updatedTask);
-    } catch (error: any) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-// --- STOCK ADJUSTMENTS ---
-app.post('/api/adjust-stock', async (req, res) => {
-    const { batchId, type, quantity, reason } = req.body;
-
-    try {
-        const result = await prisma.$transaction(async (tx) => {
-            const batch = await tx.inventoryBatch.findUnique({ where: { id: batchId } });
-            if (!batch) throw new Error("Batch not found");
-
-            const delta = (type === 'damage' || type === 'loss') ? -Math.abs(Number(quantity)) : Math.abs(Number(quantity));
-            const newQty = Math.max(0, batch.quantity_remaining + delta);
-            const actualDelta = newQty - batch.quantity_remaining;
-
-            const updatedBatch = await tx.inventoryBatch.update({
-                where: { id: batchId },
-                data: { quantity_remaining: newQty }
-            });
-
-            const timestamp = new Date();
-
-            // Record transaction
-            await tx.inventoryTransaction.create({
-                data: {
-                    product_variant_id: batch.product_variant_id,
-                    batch_id: batchId,
-                    location_id: batch.location_id,
-                    type: actualDelta > 0 ? 'IN' : 'OUT',
-                    quantity: Math.abs(actualDelta),
-                    reference_type: type.toUpperCase(),
-                    reference_id: batchId,
-                    created_at: timestamp
-                }
-            });
-
-            // Journal Entry for write-offs
-            if ((type === 'damage' || type === 'loss') && actualDelta !== 0) {
-                const lossValue = Math.abs(actualDelta) * Number(batch.unit_cost);
-                const journalEntry = await tx.journalEntry.create({
-                    data: {
-                        date: timestamp,
-                        description: `Stock ${type} adjustment - ${reason}`,
-                        reference_type: 'ADJUSTMENT',
-                        reference_id: batchId
-                    }
-                });
-
-                await tx.journalEntryItem.createMany({
-                    data: [
-                        { journal_entry_id: journalEntry.id, account_name: `${type.charAt(0).toUpperCase() + type.slice(1)} Expense`, debit: lossValue, credit: 0 },
-                        { journal_entry_id: journalEntry.id, account_name: 'Inventory', debit: 0, credit: lossValue }
-                    ]
-                });
-            }
-
-            return updatedBatch;
-        });
-
-        res.json(result);
-    } catch (error: any) {
-        console.error("Adjustment Error:", error);
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.put('/api/users/:id', async (req, res) => {
-    try {
-        const { id } = req.params;
-        const data = req.body;
-        const updated = await prisma.user.update({
-            where: { id },
-            data: data
-        });
-        res.json(updated);
-    } catch (error) {
-        res.status(400).json({ error: 'Update failed' });
-    }
-});
-
-app.post('/api/prepayments', async (req, res) => {
-    const { id, amount, method } = req.body;
-
-    try {
-        const result = await prisma.$transaction(async (tx) => {
-            const reservation = await tx.reservation.findUnique({
-                where: { id }
-            });
-
-            if (!reservation) throw new Error("Reservation not found");
-
-            // Update reservation
-            const updatedReservation = await tx.reservation.update({
-                where: { id },
-                data: {
-                    status: 'confirmed_prepaid',
-                    prepayment_amount: {
-                        increment: Number(amount)
-                    }
-                }
-            });
-
-            // Create Journal Entry
-            const journalEntry = await tx.journalEntry.create({
-                data: {
-                    date: new Date(),
-                    description: `Prepayment for Reservation ${id} from ${reservation.customer_name}`,
-                    reference_type: 'PREPAYMENT',
-                    reference_id: id
-                }
-            });
-
-            // Add Journal Items
-            await tx.journalEntryItem.createMany({
-                data: [
-                    { journal_entry_id: journalEntry.id, account_name: 'Cash', debit: Number(amount), credit: 0 },
-                    { journal_entry_id: journalEntry.id, account_name: 'Customer Deposits (Unearned Revenue)', debit: 0, credit: Number(amount) }
-                ]
-            });
-
-            return updatedReservation;
-        });
-
-        res.status(201).json(result);
-    } catch (error: any) {
-        console.error("Prepayment error:", error);
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.patch('/api/reservations/:id', async (req, res) => {
-    const { id } = req.params;
-    const { status, prepayment } = req.body;
-
-    try {
-        const result = await prisma.$transaction(async (tx) => {
-            const reservation = await tx.reservation.findUnique({
-                where: { id }
-            });
-
-            if (!reservation) throw new Error("Reservation not found");
-
-            const previousStatus = reservation.status;
-            const newStatus = status;
-            const wasActive = ['pending', 'confirmed_prepaid', 'confirmed_no_prepayment', 'reserved'].includes(previousStatus);
-
-            // Update status first
-            const updatedReservation = await tx.reservation.update({
-                where: { id },
-                data: {
-                    status: newStatus,
-                    prepayment_amount: prepayment !== undefined ? Number(prepayment) : reservation.prepayment_amount
-                }
-            });
-
-            if (wasActive) {
-                if (newStatus === 'cancelled' || newStatus === 'expired') {
-                    // Release reserved stock!
-                    const reservedBatches = reservation.reserved_batches as any[] || [];
-                    for (const rb of reservedBatches) {
-                        await tx.inventoryBatch.update({
-                            where: { id: rb.batch_id },
-                            data: {
-                                quantity_reserved: {
-                                    decrement: rb.quantity
-                                }
-                            }
-                        });
-                    }
-                } else if (newStatus === 'confirmed_paid_fully' || newStatus === 'completed') {
-                    // Convert to sale
-                    const reservedBatches = reservation.reserved_batches as any[] || [];
-                    const variantId = reservation.product_variant_id;
-                    const orderId = uuidv4();
-                    const timestamp = new Date();
-                    let totalCOGS = 0;
-
-                    const variant = await tx.variant.findUnique({
-                        where: { id: variantId },
-                        include: { product: true }
-                    });
-
-                    const finalPrice = variant?.product?.selling_price ? Number(variant.product.selling_price) : 0;
-                    const totalRevenue = finalPrice * (reservedBatches[0]?.quantity || 1);
-
-                    const order = await tx.order.create({
-                        data: {
-                            id: orderId,
-                            customer_id: reservation.customer_name,
-                            status: 'completed',
-                            total_amount: totalRevenue,
-                            created_at: timestamp
-                        }
-                    });
-
-                    const orderItemId = uuidv4();
-                    const orderItem = await tx.orderItem.create({
-                        data: {
-                            id: orderItemId,
-                            order_id: orderId,
-                            product_variant_id: variantId,
-                            quantity: reservedBatches[0]?.quantity || 1,
-                            price_at_time: finalPrice,
-                            cost_at_time: 0 // Update later
-                        }
-                    });
-
-                    for (const rb of reservedBatches) {
-                        const batch = await tx.inventoryBatch.findUnique({ where: { id: rb.batch_id } });
-                        if (batch) {
-                            await tx.inventoryBatch.update({
-                                where: { id: batch.id },
-                                data: {
-                                    quantity_remaining: { decrement: rb.quantity },
-                                    quantity_reserved: { decrement: rb.quantity }
-                                }
-                            });
-
-                            totalCOGS += (rb.quantity * Number(batch.unit_cost));
-
-                            await tx.orderItemBatch.create({
-                                data: {
-                                    order_item_id: orderItemId,
-                                    batch_id: batch.id,
-                                    quantity: rb.quantity,
-                                    cost_at_time: batch.unit_cost
-                                }
-                            });
-
-                            await tx.inventoryTransaction.create({
-                                data: {
-                                    product_variant_id: variantId,
-                                    batch_id: batch.id,
-                                    location_id: batch.location_id,
-                                    type: 'OUT',
-                                    quantity: rb.quantity,
-                                    reference_type: 'SALE',
-                                    reference_id: orderId,
-                                    created_at: timestamp
-                                }
-                            });
-                        }
-                    }
-
-                    await tx.orderItem.update({
-                        where: { id: orderItemId },
-                        data: { cost_at_time: totalCOGS / (reservedBatches[0]?.quantity || 1) }
-                    });
-
-                    await tx.invoice.create({
-                        data: {
-                            customer_id: reservation.customer_name,
-                            order_id: orderId,
-                            total_amount: totalRevenue,
-                            paid_amount: totalRevenue,
-                            status: 'paid'
-                        }
-                    });
-
-                    const existingPrepayment = reservation.prepayment_amount ? Number(reservation.prepayment_amount) : 0;
-                    const remainingToPay = Math.max(0, totalRevenue - existingPrepayment);
-
-                    const journalEntry = await tx.journalEntry.create({
-                        data: {
-                            date: timestamp,
-                            description: `Sale from Reservation ${id} (Prepayment: $${existingPrepayment})`,
-                            reference_type: 'SALE',
-                            reference_id: orderId
-                        }
-                    });
-
-                    const journalItems = [
-                        { journal_entry_id: journalEntry.id, account_name: 'Sales Revenue', debit: 0, credit: totalRevenue },
-                        { journal_entry_id: journalEntry.id, account_name: 'COGS', debit: totalCOGS, credit: 0 },
-                        { journal_entry_id: journalEntry.id, account_name: 'Inventory', debit: 0, credit: totalCOGS }
-                    ];
-
-                    if (existingPrepayment > 0) {
-                        journalItems.push({
-                            journal_entry_id: journalEntry.id,
-                            account_name: 'Customer Deposits (Unearned Revenue)',
-                            debit: Math.min(existingPrepayment, totalRevenue),
-                            credit: 0
-                        });
-                    }
-                    if (remainingToPay > 0) {
-                        journalItems.push({
-                            journal_entry_id: journalEntry.id,
-                            account_name: 'Cash',
-                            debit: remainingToPay,
-                            credit: 0
-                        });
-                    }
-
-                    await tx.journalEntryItem.createMany({ data: journalItems });
-                }
-            }
-
-            return updatedReservation;
-        });
-
-        res.json(result);
-    } catch (error: any) {
-        console.error("Reservation Update Error:", error);
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/payments', async (req, res) => {
-    const { invoiceId, amount, paymentMethod } = req.body;
-
-    try {
-        const result = await prisma.$transaction(async (tx) => {
-            const invoice = await tx.invoice.findUnique({
-                where: { id: invoiceId }
-            });
-
-            if (!invoice) throw new Error("Invoice not found");
-
-            const newPaidAmount = Number(invoice.paid_amount) + Number(amount);
-            const newStatus = newPaidAmount >= Number(invoice.total_amount) ? 'paid' : 'partial';
-
-            // Update invoice
-            const updatedInvoice = await tx.invoice.update({
-                where: { id: invoiceId },
-                data: {
-                    paid_amount: newPaidAmount,
-                    status: newStatus
-                }
-            });
-
-            // Create payment record
-            const payment = await tx.payment.create({
-                data: {
-                    invoice_id: invoiceId,
-                    amount: Number(amount),
-                    payment_method: paymentMethod,
-                    payment_date: new Date()
-                }
-            });
-
-            // Create Journal Entry
-            const journalEntry = await tx.journalEntry.create({
-                data: {
-                    date: new Date(),
-                    description: `Payment for Invoice ${invoiceId}`,
-                    reference_type: 'PAYMENT',
-                    reference_id: payment.id
-                }
-            });
-
-            // Add Journal Items (Cash debit, Accounts Receivable credit)
-            await tx.journalEntryItem.createMany({
-                data: [
-                    { journal_entry_id: journalEntry.id, account_name: 'Cash', debit: Number(amount), credit: 0 },
-                    { journal_entry_id: journalEntry.id, account_name: 'Accounts Receivable', debit: 0, credit: Number(amount) }
-                ]
-            });
-
-            return updatedInvoice;
-        });
-
-        res.status(201).json(result);
-    } catch (error: any) {
-        console.error("Payment error:", error);
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/orders', async (req, res) => {
-    const { customerId, items, costMethod = 'FIFO' } = req.body;
-
+// --- BOUTIQUE QUICK SALE (DIRECT INVOICING) ---
+app.post('/api/orders', authenticate, async (req, res) => {
+    const { customerId, items } = req.body;
     try {
         const result = await prisma.$transaction(async (tx) => {
             const orderId = uuidv4();
@@ -835,143 +735,55 @@ app.post('/api/orders', async (req, res) => {
             let totalOrderAmount = 0;
             let totalCOGS = 0;
 
-            const order = await tx.order.create({
-                data: {
-                    id: orderId,
-                    customer_id: customerId,
-                    status: 'completed',
-                    total_amount: 0, // Will update later
-                    created_at: timestamp
-                }
-            });
+            const order = await tx.order.create({ data: { id: orderId, customer_id: customerId, status: 'completed', total_amount: 0, created_at: timestamp } });
 
             for (const item of items) {
-                let remainingToDeduct = item.quantity;
+                const orderItemId = uuidv4();
+                const variant = await tx.variant.findUnique({ where: { id: item.variantId }, include: { product: true } });
+                const price = Number(variant?.selling_price || variant?.product?.selling_price || 0);
+
+                const orderItem = await tx.orderItem.create({ data: { id: orderItemId, order_id: orderId, product_variant_id: item.variantId, quantity: item.quantity, price_at_time: price, cost_at_time: 0 } });
+
+                const batches = await tx.inventoryBatch.findMany({ where: { product_variant_id: item.variantId, quantity_remaining: { gt: 0 } }, orderBy: { purchase_date: 'asc' } });
+                let rem = item.quantity;
                 let itemCOGS = 0;
 
-                // Find candidate batches for this variant
-                const candidateBatches = await tx.inventoryBatch.findMany({
-                    where: {
-                        product_variant_id: item.variantId,
-                        quantity_remaining: { gt: 0 }
-                    },
-                    orderBy: {
-                        purchase_date: costMethod === 'FIFO' ? 'asc' : 'desc'
-                    }
-                });
+                for (const b of batches) {
+                    if (rem <= 0) break;
+                    const avail = b.quantity_remaining - (b.quantity_reserved || 0);
+                    if (avail <= 0) continue;
+                    const taking = Math.min(avail, rem);
 
-                const availableStock = candidateBatches.reduce((sum, b) => sum + (b.quantity_remaining - (b.quantity_reserved || 0)), 0);
-                if (availableStock < item.quantity) {
-                    throw new Error(`Insufficient Stock for variant ${item.variantId}`);
+                    await tx.inventoryBatch.update({ where: { id: b.id }, data: { quantity_remaining: { decrement: taking } } });
+                    await tx.orderItemBatch.create({ data: { order_item_id: orderItemId, batch_id: b.id, quantity: taking, cost_at_time: b.unit_cost } });
+                    await tx.inventoryTransaction.create({ data: { product_variant_id: item.variantId, batch_id: b.id, location_id: b.location_id, type: 'OUT', quantity: taking, reference_type: 'SALE', reference_id: orderId, created_at: timestamp } });
+
+                    itemCOGS += (taking * Number(b.unit_cost));
+                    rem -= taking;
                 }
+                if (rem > 0) throw new Error(`Insufficient stock for ${variant?.sku}`);
 
-                const orderItem = await tx.orderItem.create({
-                    data: {
-                        order_id: orderId,
-                        product_variant_id: item.variantId,
-                        quantity: item.quantity,
-                        price_at_time: item.price,
-                        cost_at_time: 0 // Will update later
-                    }
-                });
-
-                for (const batch of candidateBatches) {
-                    if (remainingToDeduct <= 0) break;
-
-                    const batchAvailable = batch.quantity_remaining - (batch.quantity_reserved || 0);
-                    if (batchAvailable <= 0) continue;
-
-                    const quantityFromBatch = Math.min(batchAvailable, remainingToDeduct);
-
-                    // Update batch
-                    await tx.inventoryBatch.update({
-                        where: { id: batch.id },
-                        data: {
-                            quantity_remaining: batch.quantity_remaining - quantityFromBatch
-                        }
-                    });
-
-                    // Create mapping
-                    await tx.orderItemBatch.create({
-                        data: {
-                            order_item_id: orderItem.id,
-                            batch_id: batch.id,
-                            quantity: quantityFromBatch,
-                            cost_at_time: batch.unit_cost
-                        }
-                    });
-
-                    // Create transaction
-                    await tx.inventoryTransaction.create({
-                        data: {
-                            product_variant_id: item.variantId,
-                            batch_id: batch.id,
-                            location_id: batch.location_id,
-                            type: 'OUT',
-                            quantity: quantityFromBatch,
-                            reference_type: 'SALE',
-                            reference_id: orderId,
-                            created_at: timestamp
-                        }
-                    });
-
-                    itemCOGS += (quantityFromBatch * Number(batch.unit_cost));
-                    remainingToDeduct -= quantityFromBatch;
-                }
-
-                // Update OrderItem with correct average cost
-                await tx.orderItem.update({
-                    where: { id: orderItem.id },
-                    data: { cost_at_time: itemCOGS / item.quantity }
-                });
-
-                totalOrderAmount += (item.quantity * item.price);
+                await tx.orderItem.update({ where: { id: orderItemId }, data: { cost_at_time: itemCOGS / item.quantity } });
                 totalCOGS += itemCOGS;
+                totalOrderAmount += (item.quantity * price);
             }
 
-            // Update Order total
-            await tx.order.update({
-                where: { id: orderId },
-                data: { total_amount: totalOrderAmount }
-            });
+            await tx.order.update({ where: { id: orderId }, data: { total_amount: totalOrderAmount } });
+            await tx.invoice.create({ data: { customer_id: customerId, order_id: orderId, total_amount: totalOrderAmount, paid_amount: totalOrderAmount, status: 'paid' } });
 
-            // Create Invoice
-            const invoice = await tx.invoice.create({
-                data: {
-                    customer_id: customerId,
-                    order_id: orderId,
-                    total_amount: totalOrderAmount,
-                    paid_amount: 0,
-                    status: 'unpaid'
-                }
-            });
-
-            // Create Journal Entry
-            const journalEntry = await tx.journalEntry.create({
-                data: {
-                    date: timestamp,
-                    description: `Sale to ${customerId}`,
-                    reference_type: 'SALE',
-                    reference_id: orderId
-                }
-            });
-
-            // Add Journal Items (Accounts Receivable, Revenue, COGS, Inventory)
+            const je = await tx.journalEntry.create({ data: { date: timestamp, description: `Boutique Quick Sale - ${customerId}`, reference_type: 'SALE', reference_id: orderId } });
             await tx.journalEntryItem.createMany({
                 data: [
-                    { journal_entry_id: journalEntry.id, account_name: 'Accounts Receivable', debit: totalOrderAmount, credit: 0 },
-                    { journal_entry_id: journalEntry.id, account_name: 'Revenue', debit: 0, credit: totalOrderAmount },
-                    { journal_entry_id: journalEntry.id, account_name: 'COGS', debit: totalCOGS, credit: 0 },
-                    { journal_entry_id: journalEntry.id, account_name: 'Inventory', debit: 0, credit: totalCOGS }
+                    { journal_entry_id: je.id, account_name: 'Cash', debit: totalOrderAmount, credit: 0 },
+                    { journal_entry_id: je.id, account_name: 'Revenue', debit: 0, credit: totalOrderAmount },
+                    { journal_entry_id: je.id, account_name: 'COGS', debit: totalCOGS, credit: 0 },
+                    { journal_entry_id: je.id, account_name: 'Inventory', debit: 0, credit: totalCOGS }
                 ]
             });
-
             return { orderId, totalOrderAmount };
         });
-
         res.status(201).json(result);
     } catch (error: any) {
-        console.error("Sale Error:", error);
         res.status(400).json({ error: error.message });
     }
 });

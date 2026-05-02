@@ -19,6 +19,8 @@ import { useEffect } from "react";
 import { useERPStore } from "./hooks/use-erp-store";
 import { useAuthStore } from "./hooks/use-auth-store";
 
+import { ProtectedRoute } from "./components/ProtectedRoute";
+
 const queryClient = new QueryClient();
 
 const App = () => {
@@ -42,11 +44,22 @@ const App = () => {
             <Route path="/favorites" element={<Favorites />} />
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/contact" element={<Contact />} />
+
+            {/* Staff & Admin Routes */}
             <Route path="/employee" element={<Employee />} />
-            <Route path="/admin" element={<Admin />} />
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute requireAdmin>
+                  <Admin />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Customer Account Routes */}
             <Route path="/auth" element={<Auth />} />
             <Route path="/account" element={<Account />} />
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

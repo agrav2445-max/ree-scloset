@@ -45,6 +45,7 @@ export interface ProductVariant {
     sku: string;
     size: string;
     color: string;
+    selling_price?: number;
     created_at: string;
 }
 

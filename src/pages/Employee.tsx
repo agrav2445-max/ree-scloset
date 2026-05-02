@@ -359,6 +359,10 @@ const EmployeeDashboard = () => {
     const auth = useAuthStore();
     const [activeTab, setActiveTab] = useState<string>("tasks");
 
+    React.useEffect(() => {
+        erp.fetchERPState();
+    }, []);
+
     const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
@@ -366,7 +370,7 @@ const EmployeeDashboard = () => {
         const password = fd.get("password") as string;
 
         // Staff Portal login uses the specific credentials assigned in the Employee Registry
-        const success = erp.login(username, password);
+        const success = await erp.login(username, password);
 
         if (success) {
             const u = username.trim().toLowerCase();

@@ -32,7 +32,15 @@ const Auth = () => {
         setLoading(true);
         if (mode === "login") {
             const result = await login(form.email, form.password);
-            if (result.success) { toast.success("Welcome back!"); navigate("/account"); }
+            if (result.success) {
+                const updatedUser = useAuthStore.getState().currentUser;
+                toast.success("Welcome back!");
+                if (updatedUser?.role === 'admin') {
+                    navigate("/admin");
+                } else {
+                    navigate("/account");
+                }
+            }
             else toast.error(result.error);
         } else {
             if (!form.name || !form.email || !form.phone || !form.password) { toast.error("Please fill in all fields."); setLoading(false); return; }

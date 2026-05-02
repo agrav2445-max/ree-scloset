@@ -21,14 +21,28 @@ const Reservations = () => {
     const [selectedTicket, setSelectedTicket] = useState<any>(null);
     const erp = useERPStore();
     const { currentUser } = useAuthStore();
+    const { reservations: localReservations } = useStore();
 
     const userReservations = useMemo(() => {
         if (!currentUser) return [];
-        return erp.reservations.filter(r =>
+        const dbReservations = erp.reservations.filter(r =>
             r.customer_phone === currentUser.phone ||
-            r.customer_name === currentUser.name
+            r.customer_name?.toLowerCase() === currentUser.name?.toLowerCase()
         );
-    }, [erp.reservations, currentUser]);
+
+        const dummyReservations = localReservations
+            .filter(id => products.some(p => p.id === id))
+            .map((id, index) => ({
+                id: `mock-${id}-${index}`,
+                customer_name: currentUser.name,
+                customer_phone: currentUser.phone,
+                product_variant_id: id,
+                status: 'pending',
+                created_at: new Date().toISOString()
+            } as any));
+
+        return [...dbReservations, ...dummyReservations];
+    }, [erp.reservations, currentUser, localReservations]);
 
     const reservedItems = useMemo(() => {
         return userReservations.map(res => {

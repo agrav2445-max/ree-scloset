@@ -9,6 +9,7 @@ interface StoreState {
     reserveProduct: (productId: string) => void;
     isFavorite: (productId: string) => boolean;
     isReserved: (productId: string) => boolean;
+    clearStore: () => void;
 }
 
 export const useStore = create<StoreState>()(
@@ -32,6 +33,7 @@ export const useStore = create<StoreState>()(
             },
             isFavorite: (productId) => get().favorites.includes(productId),
             isReserved: (productId) => get().reservations.includes(productId),
+            clearStore: () => set({ favorites: [], reservations: [] }),
         }),
         {
             name: 'chic-closet-storage',

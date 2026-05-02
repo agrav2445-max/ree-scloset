@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/hooks/use-auth-store";
 import { useERPStore } from "@/hooks/use-erp-store";
+import { useStore } from "@/hooks/use-store";
+import { products } from "@/data/products";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,7 @@ const Account = () => {
     const navigate = useNavigate();
     const { currentUser, logout, updateProfile } = useAuthStore();
     const erp = useERPStore();
+    const { clearStore, reservations: localReservations } = useStore();
     const [activeTab, setActiveTab] = useState<Tab>("reservations");
     const [editMode, setEditMode] = useState(false);
     const [profileForm, setProfileForm] = useState({
@@ -65,11 +68,27 @@ const Account = () => {
         );
     }
 
-    const myReservations = erp.reservations
-        .filter(r => r.customer_phone === currentUser.phone || r.customer_name?.toLowerCase() === currentUser.name?.toLowerCase())
-        .slice().reverse();
+    const dummyReservations = localReservations
+        .filter(id => products.some(p => p.id === id))
+        .map((id, index) => ({
+            id: `mock-${id}-${index}`,
+            customer_name: currentUser?.name || '',
+            customer_phone: currentUser?.phone || '',
+            product_variant_id: id,
+            status: 'pending',
+            created_at: new Date().toISOString()
+        } as any));
 
-    const handleLogout = () => { logout(); toast.success("Signed out successfully."); navigate("/"); };
+    const myReservations = [...erp.reservations
+        .filter(r => r.customer_phone === currentUser.phone || r.customer_name?.toLowerCase() === currentUser.name?.toLowerCase())
+        .slice().reverse(), ...dummyReservations];
+
+    const handleLogout = () => {
+        logout();
+        clearStore();
+        toast.success("Signed out successfully.");
+        navigate("/");
+    };
 
     const handleSaveProfile = () => {
         if (!profileForm.name || !profileForm.phone) { toast.error("Name and phone are required."); return; }

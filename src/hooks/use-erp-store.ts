@@ -38,8 +38,9 @@ interface ERPState {
     reservations: Reservation[];
     tasks: EmployeeTask[];
     currentUser: Employee | null;
+    token: string | null;
     locations: ERPLocation[];
-    login: (username: string, password: string) => boolean;
+    login: (username: string, password: string) => Promise<boolean>;
     logout: () => void;
     addLocation: (location: ERPLocation) => Promise<void>;
     updateLocation: (id: string, location: Partial<ERPLocation>) => void;
@@ -129,6 +130,7 @@ export const useERPStore = create<ERPState>()(
             brands: [],     // Loaded from backend
             costMethod: 'FIFO',
             currentUser: null,
+            token: null,
             locations: [],  // Loaded from backend
 
             fetchERPState: async () => {
@@ -156,26 +158,28 @@ export const useERPStore = create<ERPState>()(
                 }
             },
 
-            login: (username, password) => {
-                const u = username.trim().toLowerCase().replace(/^@/, '');
-                const p = password.trim();
-                const emp = get().employees.find(e =>
-                    (e.username?.toLowerCase() === u || e.email.toLowerCase() === u) &&
-                    e.password === p &&
-                    e.status === 'active'
-                );
-                if (emp) {
-                    set({ currentUser: emp });
-                    get().addLog("LOGIN", "Auth", emp.id, `User ${emp.name} logged in`);
-                    return true;
+            login: async (username, password) => {
+                try {
+                    const response = await api.post('/auth/staff-login', { username, password });
+                    if (response.token) {
+                        set({
+                            token: response.token,
+                            currentUser: response.user
+                        });
+                        get().addLog("LOGIN", "Auth", response.user.id, `User ${response.user.name} logged in`);
+                        return true;
+                    }
+                    return false;
+                } catch (error) {
+                    console.error("Login failed:", error);
+                    return false;
                 }
-                return false;
             },
 
             logout: () => {
                 const user = get().currentUser;
                 if (user) get().addLog("LOGOUT", "Auth", user.id, `User ${user.name} logged out`);
-                set({ currentUser: null });
+                set({ currentUser: null, token: null });
             },
 
             addLog: (action, entity, id, details) => set((state) => ({
@@ -579,6 +583,7 @@ export const useERPStore = create<ERPState>()(
                     get().addLog("TASK", "Employee", task.employee_id, `New task assigned: ${task.title}`);
                 } catch (e: any) {
                     console.error("Failed to add task:", e);
+                    throw e;
                 }
             },
 
@@ -602,8 +607,20 @@ export const useERPStore = create<ERPState>()(
             },
 
             getInventoryValue: () => get().batches.reduce((sum, b) => sum + (Number(b.quantity_remaining) * Number(b.unit_cost)), 0),
-            getTotalRevenue: () => get().orders.reduce((sum, o) => sum + Number(o.total_amount), 0),
-            getCashReceived: () => get().payments.reduce((sum, p) => sum + Number(p.amount), 0),
+            getTotalRevenue: () => get().journalEntries.reduce((sum, je) => {
+                return sum + (je.items?.filter(item => item.account_name === 'Revenue').reduce((acc, i) => acc + Number(i.credit), 0) || 0);
+            }, 0),
+
+            getCashReceived: () => {
+                let cashIn = 0;
+                get().journalEntries.forEach(je => {
+                    je.items?.forEach(item => {
+                        if (item.account_name === 'Cash' && item.debit > 0) cashIn += Number(item.debit);
+                        if (item.account_name === 'Cash' && item.credit > 0) cashIn -= Number(item.credit);
+                    });
+                });
+                return cashIn;
+            },
             getTotalCOGS: () => get().orderItems.reduce((sum, item) => sum + (Number(item.cost_at_time) * (item.quantity)), 0),
             getNetProfit: () => get().getTotalRevenue() - get().getTotalCOGS()
         }),

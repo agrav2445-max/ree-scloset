@@ -129,16 +129,23 @@ const Admin = () => {
     const handleAssignTask = async (e: React.FormEvent<HTMLFormElement>, employeeId: string) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
-        await erp.addTask({
-            employee_id: employeeId,
-            title: fd.get("title") as string,
-            description: fd.get("description") as string,
-            priority: fd.get("priority") as any,
-            status: "todo",
-            due_date: fd.get("due_date") as string
-        });
-        toast.success("Task assigned successfully to staff");
-        (e.target as HTMLFormElement).reset();
+        const rawDate = fd.get("due_date") as string;
+
+        try {
+            await erp.addTask({
+                employee_id: employeeId,
+                title: fd.get("title") as string,
+                description: fd.get("description") as string,
+                priority: fd.get("priority") as any,
+                status: "todo",
+                due_date: rawDate ? new Date(rawDate).toISOString() : null
+            });
+            toast.success("Task assigned successfully to staff");
+            (e.target as HTMLFormElement).reset();
+        } catch (err: any) {
+            console.error(err);
+            toast.error("Failed to assign task. Check staff registry.");
+        }
     };
     const handleAddProduct = async (e: React.FormEvent<HTMLFormElement>) => {
         if (erp.isPeriodLocked) {
@@ -1353,14 +1360,14 @@ const Admin = () => {
                                                                 }`}>
                                                                 {invoice?.status || 'unpaid'}
                                                             </span>
-                                                            {invoice?.status !== 'paid' && (
+                                                            {invoice && invoice.status !== 'paid' && (
                                                                 <Button
                                                                     size="sm"
                                                                     variant="outline"
                                                                     className="h-7 text-[10px] px-2 border-amber-200 text-amber-700 hover:bg-amber-50"
                                                                     onClick={async () => {
-                                                                        await erp.processPayment(invoice!.id, Number(invoice!.total_amount), "Cash");
-                                                                        toast.success("Payment received successfully");
+                                                                        await erp.processPayment(invoice.id, Number(invoice.total_amount) - Number(invoice.paid_amount), "Cash");
+                                                                        toast.success("Remaining payment received successfully");
                                                                     }}
                                                                 >
                                                                     Received
@@ -1477,7 +1484,8 @@ const Admin = () => {
                                     <TableBody>
                                         {erp.reservations.slice().reverse().map((res) => {
                                             const variant = erp.variants.find(v => v.id === res.product_variant_id);
-                                            const product = erp.products.find(p => p.id === variant?.product_id);
+                                            const product = erp.products.find(p => p.id === variant?.product_id)
+                                                || products.find(p => p.id === res.product_variant_id);
                                             return (
                                                 <TableRow key={res.id} className="border-gray-50 h-20">
                                                     <TableCell>
@@ -1486,7 +1494,8 @@ const Admin = () => {
                                                     </TableCell>
                                                     <TableCell>
                                                         <p className="text-sm font-medium">{product?.name || "Unknown Product"}</p>
-                                                        <p className="text-[10px] text-gray-400">{res.notes}</p>
+                                                        {variant && <p className="text-[10px] text-primary/70 font-bold uppercase tracking-widest mt-0.5">{variant.size} / {variant.color}</p>}
+                                                        <p className="text-[10px] text-gray-400 mt-1">{res.notes}</p>
                                                     </TableCell>
                                                     <TableCell>
                                                         <Badge className={`uppercase text-[9px] font-bold border-none px-2.5 py-1 ${res.status === 'pending' ? 'bg-amber-50 text-amber-600' :

@@ -71,6 +71,7 @@ model Variant {
   sku          String   @unique
   size         String
   color        String
+  selling_price Decimal?  @db.Decimal(10, 2)
   created_at   DateTime @default(now())
   batches      InventoryBatch[]
   transactions InventoryTransaction[]
