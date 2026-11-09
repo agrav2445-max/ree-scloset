@@ -1,32 +1,24 @@
 
-const API_URL = 'http://localhost:5000/api';
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:5000/api';
 
 const getHeaders = () => {
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
     };
 
-    // Check localStorage for the zustand state
-    const erpStorage = localStorage.getItem('rina-atelier-erp-v2');
-    const authStorage = localStorage.getItem('chic-closet-auth');
+    // Prefer live tokens from localStorage (works even before Zustand rehydrates)
+    let token: string | null =
+        localStorage.getItem('chic-closet-token') ||
+        null;
 
-    let token: string | null = null;
-
-    if (erpStorage) {
-        try {
-            const parsed = JSON.parse(erpStorage);
-            if (parsed.state?.token) token = parsed.state.token;
-        } catch (e) { }
-    }
-
-    if (!token && authStorage) {
-        try {
-            const parsed = JSON.parse(authStorage);
-            if (parsed.state?.currentUser?.id) {
-                // Customer token is actually in chic-closet-token in localStorage based on store logic
-                token = localStorage.getItem('chic-closet-token');
-            }
-        } catch (e) { }
+    if (!token) {
+        const erpStorage = localStorage.getItem('rina-atelier-erp-v2');
+        if (erpStorage) {
+            try {
+                const parsed = JSON.parse(erpStorage);
+                if (parsed.state?.token) token = parsed.state.token;
+            } catch { /* ignore */ }
+        }
     }
 
     if (token) {
@@ -36,12 +28,22 @@ const getHeaders = () => {
     return headers;
 };
 
+const parseError = async (response: Response) => {
+    try {
+        const data = await response.json();
+        if (data?.error) return String(data.error);
+    } catch {
+        // ignore non-JSON bodies
+    }
+    return `API request failed (${response.status})`;
+};
+
 export const api = {
     get: async (endpoint: string) => {
         const response = await fetch(`${API_URL}${endpoint}`, {
             headers: getHeaders()
         });
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) throw new Error(await parseError(response));
         return response.json();
     },
     post: async (endpoint: string, data: any) => {
@@ -50,7 +52,7 @@ export const api = {
             headers: getHeaders(),
             body: JSON.stringify(data),
         });
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) throw new Error(await parseError(response));
         return response.json();
     },
     put: async (endpoint: string, data: any) => {
@@ -59,7 +61,7 @@ export const api = {
             headers: getHeaders(),
             body: JSON.stringify(data),
         });
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) throw new Error(await parseError(response));
         return response.json();
     },
     patch: async (endpoint: string, data: any) => {
@@ -68,7 +70,7 @@ export const api = {
             headers: getHeaders(),
             body: JSON.stringify(data),
         });
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) throw new Error(await parseError(response));
         return response.json();
     },
     delete: async (endpoint: string) => {
@@ -76,7 +78,7 @@ export const api = {
             method: 'DELETE',
             headers: getHeaders()
         });
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) throw new Error(await parseError(response));
         return response.json();
     }
 };

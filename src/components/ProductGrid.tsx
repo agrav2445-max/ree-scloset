@@ -1,12 +1,18 @@
 import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Heart, Eye } from "lucide-react";
-import { products } from "@/data/products";
 import ProductDetailModal from "./ProductDetailModal";
 import { useStore } from "@/hooks/use-store";
 import { toast } from "sonner";
 
 import { useERPStore } from "@/hooks/use-erp-store";
+import { mediaUrls } from "@/lib/media";
+import dress1 from "@/assets/dress1.jpg";
+import dress2 from "@/assets/dress2.jpg";
+import dress3 from "@/assets/dress3.jpg";
+import dress4 from "@/assets/dress4.jpg";
+import dress5 from "@/assets/dress5.jpg";
+import dress6 from "@/assets/dress6.jpg";
 
 const ProductGrid = () => {
   const erp = useERPStore();
@@ -14,21 +20,22 @@ const ProductGrid = () => {
   const { toggleFavorite, isFavorite } = useStore();
 
   const collection = useMemo(() => {
-    const erpMapped = erp.products.map(p => ({
-      id: p.id,
-      name: p.name,
-      price: p.selling_price,
-      image: p.images?.[0] || "/placeholder.svg",
-      images: p.images || ["/placeholder.svg"],
-      category: p.category_id,
-      description: p.description,
-      featured: false,
-      tag: "New Arrival",
-      sizes: p.sizes,
-      colors: p.colors
-    }));
-    // Show all products
-    return [...products, ...erpMapped];
+    return erp.products.map(p => {
+      const imgs = mediaUrls(p.images);
+      return {
+        id: p.id,
+        name: p.name,
+        price: p.selling_price,
+        image: imgs[0],
+        images: imgs,
+        category: p.category_id,
+        description: p.description,
+        featured: false,
+        tag: "New Arrival",
+        sizes: p.sizes,
+        colors: p.colors
+      };
+    });
   }, [erp.products]);
 
   const handleFavorite = (e: React.MouseEvent, productId: string) => {
@@ -41,14 +48,20 @@ const ProductGrid = () => {
     <section id="shop" className="py-20 bg-background">
       <div className="container">
         <div className="text-center mb-16">
-          <p className="font-display italic text-2xl text-primary mb-1 animate-fade-in">discover</p>
+          <p className="font-display italic text-2xl text-primary mb-1 animate-fade-in">this season</p>
           <h2 className="font-display text-5xl md:text-6xl font-light text-foreground tracking-[0.06em] mb-4 animate-fade-in-up">
-            OUR COLLECTION
+            THE LOOKBOOK
           </h2>
+          <p className="font-body text-sm text-muted-foreground max-w-md mx-auto mb-4">
+            A living edit — what is on the floor now, ready to reserve and fit.
+          </p>
           <div className="w-16 h-px bg-primary mx-auto" />
         </div>
 
         {/* Creative masonry-style grid */}
+        {collection.length === 0 ? (
+          <LookbookFallback />
+        ) : (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 auto-rows-[280px] md:auto-rows-[320px]">
           {collection.map((product, i) => {
             const isLarge = (product as any).featured;
@@ -111,6 +124,7 @@ const ProductGrid = () => {
             );
           })}
         </div>
+        )}
 
 
         <div className="text-center mt-14">
@@ -132,5 +146,36 @@ const ProductGrid = () => {
   );
 };
 
+const lookbookLooks = [
+  { name: "Ivory Column", tag: "Evening", image: dress1 },
+  { name: "Blush Drape", tag: "Atelier", image: dress2 },
+  { name: "Noir Slip", tag: "Cocktail", image: dress3 },
+  { name: "Garden Silk", tag: "Day", image: dress4 },
+  { name: "Gold Hour", tag: "Gala", image: dress5 },
+  { name: "Rose Armor", tag: "New", image: dress6 },
+];
+
+const LookbookFallback = () => (
+  <div>
+    <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
+      {lookbookLooks.map((look, i) => (
+        <div
+          key={look.name}
+          className={`relative overflow-hidden h-[280px] md:h-[360px] ${i === 0 ? "md:col-span-2 md:h-[360px]" : ""}`}
+        >
+          <img src={look.image} alt={look.name} className="absolute inset-0 w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-foreground/70 via-transparent to-transparent" />
+          <span className="absolute top-3 left-3 font-body text-[9px] tracking-[0.2em] uppercase bg-primary/90 text-primary-foreground px-3 py-1.5">
+            {look.tag}
+          </span>
+          <p className="absolute bottom-4 left-4 font-display text-2xl text-background">{look.name}</p>
+        </div>
+      ))}
+    </div>
+    <p className="text-center font-body text-xs text-muted-foreground mt-8 tracking-widest uppercase">
+      Live catalog pieces appear here once they are listed in the atelier.
+    </p>
+  </div>
+);
 
 export default ProductGrid;

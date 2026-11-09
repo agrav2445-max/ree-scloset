@@ -6,7 +6,7 @@ import {
     Layout, LogOut, MoreVertical, AlertCircle,
     ChevronRight, CheckCircle, XCircle, Wallet, Package,
     BarChart3, Box, ArrowDownCircle, Eye, Tag, Search,
-    ShoppingBag, Receipt, User, Shield, Layers
+    ShoppingBag, Receipt, User, Shield, Layers, PanelLeftClose, PanelLeft
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -15,6 +15,14 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { EmployeeDepartment } from "@/types/erp";
+import { mediaUrl } from "@/lib/media";
+import ReservationPaymentDialog, {
+    reservationPrice,
+    type PaymentDialogMode,
+    type ReservationPaymentTarget,
+} from "@/components/ReservationPaymentDialog";
+import NotificationBell from "@/components/NotificationBell";
+import ListFilterBar from "@/components/ListFilterBar";
 
 // ─── Permission map ───────────────────────────────────────────────────────────
 const DEPT_TABS: Record<EmployeeDepartment, string[]> = {
@@ -123,27 +131,74 @@ const TasksView = ({ employeeId }: { employeeId: string }) => {
 const ReservationsView = () => {
     const erp = useERPStore();
     const [search, setSearch] = useState("");
+    const [statusFilter, setStatusFilter] = useState("open");
+    const [payDialogOpen, setPayDialogOpen] = useState(false);
+    const [payDialogMode, setPayDialogMode] = useState<PaymentDialogMode>("partial");
+    const [payTarget, setPayTarget] = useState<ReservationPaymentTarget | null>(null);
+
+    const OPEN = ["pending", "reserved", "confirmed_prepaid", "confirmed_paid_fully", "confirmed_no_prepayment"];
+
+    const dueOf = (res: (typeof erp.reservations)[0]) => {
+        const variant = erp.variants.find((v) => v.id === res.product_variant_id);
+        const product = erp.products.find((p) => p.id === (variant?.product_id || res.product_variant_id));
+        return Math.max(0, reservationPrice(variant, product) - Number(res.prepayment_amount || 0));
+    };
+
+    const filterOptions = useMemo(() => {
+        const all = erp.reservations;
+        const count = (pred: (r: (typeof all)[0]) => boolean) => all.filter(pred).length;
+        return [
+            { id: "all", label: "All", count: all.length },
+            { id: "open", label: "Open", count: count((r) => OPEN.includes(r.status)) },
+            { id: "pending", label: "Pending", count: count((r) => r.status === "pending" || r.status === "reserved") },
+            { id: "prepaid", label: "Prepaid", count: count((r) => r.status === "confirmed_prepaid" || r.status === "confirmed_paid_fully") },
+            { id: "unpaid", label: "Balance due", count: count((r) => OPEN.includes(r.status) && dueOf(r) > 0) },
+            { id: "completed", label: "Completed", count: count((r) => r.status === "completed") },
+            { id: "cancelled", label: "Cancelled", count: count((r) => r.status === "cancelled" || r.status === "expired") },
+        ];
+    }, [erp.reservations, erp.variants, erp.products]);
 
     const filtered = useMemo(() => {
-        const list = erp.reservations.slice().reverse();
-        if (!search) return list;
-        return list.filter(r =>
-            r.customer_name.toLowerCase().includes(search.toLowerCase()) ||
-            r.customer_phone.includes(search)
-        );
-    }, [erp.reservations, search]);
+        let list = erp.reservations.slice().reverse();
+        if (search) {
+            list = list.filter(
+                (r) =>
+                    r.customer_name.toLowerCase().includes(search.toLowerCase()) ||
+                    r.customer_phone.includes(search)
+            );
+        }
+        switch (statusFilter) {
+            case "open":
+                return list.filter((r) => OPEN.includes(r.status));
+            case "pending":
+                return list.filter((r) => r.status === "pending" || r.status === "reserved");
+            case "prepaid":
+                return list.filter((r) => r.status === "confirmed_prepaid" || r.status === "confirmed_paid_fully");
+            case "unpaid":
+                return list.filter((r) => OPEN.includes(r.status) && dueOf(r) > 0);
+            case "completed":
+                return list.filter((r) => r.status === "completed");
+            case "cancelled":
+                return list.filter((r) => r.status === "cancelled" || r.status === "expired");
+            default:
+                return list;
+        }
+    }, [erp.reservations, erp.variants, erp.products, search, statusFilter]);
 
     return (
         <div className="space-y-4">
-            {/* Search */}
-            <div className="relative w-full max-w-sm">
-                <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" />
-                <input
-                    placeholder="Search by name or phone..."
-                    value={search} onChange={e => setSearch(e.target.value)}
-                    className="w-full h-10 pl-10 pr-4 rounded-xl border border-gray-200 bg-white text-sm text-gray-800 placeholder:text-gray-300 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
-                />
+            <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+                <div className="relative w-full max-w-sm">
+                    <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" />
+                    <input
+                        placeholder="Search by name or phone..."
+                        value={search} onChange={e => setSearch(e.target.value)}
+                        className="w-full h-10 pl-10 pr-4 rounded-xl border border-gray-200 bg-white text-sm text-gray-800 placeholder:text-gray-300 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
+                    />
+                </div>
             </div>
+
+            <ListFilterBar options={filterOptions} value={statusFilter} onChange={setStatusFilter} />
 
             <Card className="border-none shadow-sm rounded-[28px] overflow-hidden bg-white">
                 <Table>
@@ -160,6 +215,25 @@ const ReservationsView = () => {
                         {filtered.map(res => {
                             const variant = erp.variants.find(v => v.id === res.product_variant_id);
                             const product = erp.products.find(p => p.id === (variant?.product_id || res.product_variant_id));
+                            const price = reservationPrice(variant, product);
+                            const paid = Number(res.prepayment_amount || 0);
+                            const due = Math.max(0, price - paid);
+                            const isOpen = ['pending', 'reserved', 'confirmed_prepaid', 'confirmed_paid_fully', 'confirmed_no_prepayment'].includes(res.status);
+
+                            const openPayment = (mode: PaymentDialogMode) => {
+                                setPayTarget({
+                                    id: res.id,
+                                    customerName: res.customer_name,
+                                    productName: product?.name || "Unknown",
+                                    variantLabel: variant ? `${variant.size} / ${variant.color}` : undefined,
+                                    sellingPrice: price,
+                                    alreadyPaid: paid,
+                                    existingProof: res.payment_proof,
+                                });
+                                setPayDialogMode(mode);
+                                setPayDialogOpen(true);
+                            };
+
                             return (
                                 <TableRow key={res.id} className="border-gray-50 h-20 hover:bg-gray-50/40">
                                     <TableCell className="pl-8">
@@ -169,11 +243,24 @@ const ReservationsView = () => {
                                     <TableCell>
                                         <div className="flex items-center gap-3">
                                             <div className="h-12 w-12 rounded-xl overflow-hidden bg-gray-50 border border-gray-100">
-                                                <img src={product?.images?.[0] || "/placeholder.svg"} className="h-full w-full object-cover" />
+                                                <img src={mediaUrl(product?.images?.[0] || "/placeholder.svg")} className="h-full w-full object-cover" />
                                             </div>
                                             <div>
                                                 <p className="text-sm font-bold text-gray-800">{product?.name || "Unknown"}</p>
-                                                <p className="text-[10px] text-gray-400">Size: {variant?.size || "?"}</p>
+                                                <p className="text-[10px] text-primary font-bold uppercase tracking-widest">
+                                                    {variant ? `${variant.size} / ${variant.color}` : "—"}
+                                                </p>
+                                                <p className="text-[10px] text-gray-500 mt-0.5">
+                                                    ${price.toFixed(2)} · Paid ${paid.toFixed(2)} ·{" "}
+                                                    <span className={due > 0 ? "text-amber-600 font-bold" : "text-emerald-600 font-bold"}>
+                                                        Due ${due.toFixed(2)}
+                                                    </span>
+                                                </p>
+                                                {res.payment_proof && (
+                                                    <a href={mediaUrl(res.payment_proof)} target="_blank" rel="noreferrer" className="text-[9px] text-blue-500 underline">
+                                                        View payment proof
+                                                    </a>
+                                                )}
                                             </div>
                                         </div>
                                     </TableCell>
@@ -186,51 +273,54 @@ const ReservationsView = () => {
                                         </Badge>
                                     </TableCell>
                                     <TableCell className="pr-8 text-right">
-                                        {res.status === "pending" ? (
-                                            <div className="flex justify-end gap-1.5">
-                                                <Button size="sm"
-                                                    className="h-9 px-3 rounded-xl bg-primary text-white font-bold text-[9px] uppercase"
-                                                    onClick={async () => {
-                                                        await erp.updateReservationStatus(res.id, "reserved");
-                                                        toast.success("Item tagged as RESERVED");
-                                                    }}>
-                                                    <Tag size={13} className="mr-1" /> Reserve
-                                                </Button>
+                                        {isOpen ? (
+                                            <div className="flex justify-end gap-1.5 flex-wrap">
+                                                {res.status === 'pending' && (
+                                                    <Button size="sm"
+                                                        className="h-9 px-3 rounded-xl bg-primary text-white font-bold text-[9px] uppercase"
+                                                        onClick={async () => {
+                                                            try {
+                                                                await erp.updateReservationStatus(res.id, "reserved");
+                                                                toast.success("Item tagged as RESERVED");
+                                                            } catch (e: any) {
+                                                                toast.error(e.message || "Failed");
+                                                            }
+                                                        }}>
+                                                        <Tag size={13} className="mr-1" /> Reserve
+                                                    </Button>
+                                                )}
+                                                {due > 0 && (
+                                                    <Button size="sm"
+                                                        className="h-9 px-3 rounded-xl bg-emerald-400 text-white font-bold text-[9px] uppercase"
+                                                        onClick={() => openPayment("partial")}>
+                                                        <Wallet size={13} className="mr-1" /> Record Payment
+                                                    </Button>
+                                                )}
                                                 <Button size="sm"
                                                     className="h-9 px-3 rounded-xl bg-emerald-600 text-white font-bold text-[9px] uppercase"
-                                                    onClick={async () => {
-                                                        const amount = prompt("Total amount paid (ETB):");
-                                                        if (amount) {
-                                                            await erp.updateReservationStatus(res.id, "confirmed_paid_fully", Number(amount));
-                                                            toast.success("Payment recorded and confirmed");
-                                                        }
-                                                    }}>
-                                                    <CheckCircle2 size={13} className="mr-1" /> Paid
-                                                </Button>
-                                                <Button size="sm"
-                                                    className="h-9 px-3 rounded-xl bg-emerald-400 text-white font-bold text-[9px] uppercase"
-                                                    onClick={async () => {
-                                                        const amount = prompt("Pre-payment amount (ETB) received:");
-                                                        if (amount) {
-                                                            await erp.recordPrepayment(res.id, Number(amount), "Cash/Mobile");
-                                                            toast.success("Prepayment recorded successfully");
-                                                        }
-                                                    }}>
-                                                    <Wallet size={13} className="mr-1" /> Record Payment
+                                                    onClick={() => openPayment("settle")}>
+                                                    <CheckCircle2 size={13} className="mr-1" />
+                                                    {due > 0 ? `Pay Remaining $${due.toFixed(0)}` : "Close Sale"}
                                                 </Button>
                                                 <Button size="sm" variant="outline"
                                                     className="h-9 px-3 rounded-xl border-rose-200 text-rose-500 hover:bg-rose-50 font-bold text-[9px] uppercase"
                                                     onClick={async () => {
                                                         if (confirm("Cancel this reservation?")) {
-                                                            await erp.updateReservationStatus(res.id, "cancelled");
-                                                            toast.success("Reservation cancelled");
+                                                            try {
+                                                                await erp.updateReservationStatus(res.id, "cancelled");
+                                                                toast.success("Reservation cancelled — stock released");
+                                                            } catch (e: any) {
+                                                                toast.error(e.message || "Cancel failed");
+                                                            }
                                                         }
                                                     }}>
                                                     <XCircle size={13} className="mr-1" /> Cancel
                                                 </Button>
                                             </div>
                                         ) : (
-                                            <span className="text-[10px] text-gray-300 font-black uppercase italic">Actioned</span>
+                                            <span className="text-[10px] text-gray-300 font-black uppercase italic">
+                                                {res.status === 'completed' ? 'Sold' : 'Actioned'}
+                                            </span>
                                         )}
                                     </TableCell>
                                 </TableRow>
@@ -239,13 +329,36 @@ const ReservationsView = () => {
                         {filtered.length === 0 && (
                             <TableRow>
                                 <TableCell colSpan={5} className="py-16 text-center text-gray-300 italic text-sm">
-                                    No reservations yet — the queue is clear.
+                                    No reservations match this filter.
                                 </TableCell>
                             </TableRow>
                         )}
                     </TableBody>
                 </Table>
             </Card>
+
+            <ReservationPaymentDialog
+                open={payDialogOpen}
+                onOpenChange={setPayDialogOpen}
+                reservation={payTarget}
+                mode={payDialogMode}
+                onSubmit={async ({ amount, method, proof, finalize }) => {
+                    if (amount > 0) {
+                        await erp.recordPrepayment(payTarget!.id, amount, method, proof);
+                    }
+                    if (finalize) {
+                        await erp.updateReservationStatus(payTarget!.id, "completed");
+                        toast.success(
+                            amount > 0
+                                ? `Collected $${amount.toFixed(2)} — sale closed`
+                                : "Sale finalized"
+                        );
+                    } else {
+                        toast.success(`Payment of $${amount.toFixed(2)} recorded`);
+                    }
+                    await erp.fetchERPState();
+                }}
+            />
         </div>
     );
 };
@@ -358,6 +471,24 @@ const EmployeeDashboard = () => {
     const erp = useERPStore();
     const auth = useAuthStore();
     const [activeTab, setActiveTab] = useState<string>("tasks");
+    const [loginBusy, setLoginBusy] = useState(false);
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+        try {
+            return localStorage.getItem("staff-sidebar-collapsed") === "1";
+        } catch {
+            return false;
+        }
+    });
+
+    const toggleSidebar = () => {
+        setSidebarCollapsed((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem("staff-sidebar-collapsed", next ? "1" : "0");
+            } catch { /* ignore */ }
+            return next;
+        });
+    };
 
     React.useEffect(() => {
         erp.fetchERPState();
@@ -369,20 +500,22 @@ const EmployeeDashboard = () => {
         const username = fd.get("username") as string;
         const password = fd.get("password") as string;
 
-        // Staff Portal login uses the specific credentials assigned in the Employee Registry
-        const success = await erp.login(username, password);
-
-        if (success) {
-            const u = username.trim().toLowerCase();
-            const user = erp.employees.find(e =>
-                e.username?.toLowerCase() === u || e.email.toLowerCase() === u
-            );
-            if (user) {
-                setActiveTab(DEPT_TABS[user.department][0]);
-                toast.success(`Welcome back, ${user.name}`);
+        setLoginBusy(true);
+        try {
+            const success = await erp.login(username, password);
+            if (!success) {
+                toast.error("Invalid Staff ID or Secret Key. Please contact administrator.");
+                return;
             }
-        } else {
-            toast.error("Invalid Staff ID or Secret Key. Please contact administrator.");
+
+            const staff = useERPStore.getState().currentUser;
+            const department = (staff as any)?.department as EmployeeDepartment | undefined;
+            if (department && DEPT_TABS[department]?.[0]) {
+                setActiveTab(DEPT_TABS[department][0]);
+            }
+            toast.success(`Welcome back, ${staff?.name || "there"}`);
+        } finally {
+            setLoginBusy(false);
         }
     };
 
@@ -428,8 +561,8 @@ const EmployeeDashboard = () => {
                                     placeholder="••••••••"
                                 />
                             </div>
-                            <Button type="submit" className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-xs shadow-xl shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all">
-                                Authenticate Profile
+                            <Button type="submit" disabled={loginBusy} className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-xs shadow-xl shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-60">
+                                {loginBusy ? "Signing in…" : "Authenticate Profile"}
                             </Button>
                         </form>
                     </Card>
@@ -452,24 +585,40 @@ const EmployeeDashboard = () => {
 
     // ── Dashboard ─────────────────────────────────────────────────────────────
     return (
-        <div className="min-h-screen bg-[#F8F7F4] flex">
+        <div className="min-h-screen bg-[#F8F7F4] flex overflow-hidden">
             {/* Sidebar */}
-            <aside className="w-72 bg-[#111214] text-white flex flex-col sticky top-0 h-screen">
-                <div className="p-8 border-b border-white/5">
-                    <h2 className="text-lg font-display font-light uppercase tracking-[0.3em] text-white leading-none">Rinas Closet</h2>
-                    <p className="text-[8px] font-bold text-primary uppercase tracking-[0.4em] mt-1.5">Staff Portal</p>
+            <aside
+                className={`${sidebarCollapsed ? "w-[72px]" : "w-72"} bg-[#111214] text-white flex flex-col sticky top-0 h-screen shrink-0 transition-[width] duration-300 ease-in-out`}
+            >
+                <div className={`border-b border-white/5 ${sidebarCollapsed ? "p-4" : "p-8"}`}>
+                    {sidebarCollapsed ? (
+                        <p className="text-center text-primary font-display text-sm tracking-widest">RC</p>
+                    ) : (
+                        <>
+                            <h2 className="text-lg font-display font-light uppercase tracking-[0.3em] text-white leading-none">Rinas Closet</h2>
+                            <p className="text-[8px] font-bold text-primary uppercase tracking-[0.4em] mt-1.5">Staff Portal</p>
+                        </>
+                    )}
                 </div>
 
                 {/* Dept badge */}
-                <div className="mx-4 mt-4 mb-2">
-                    <div className={`flex items-center gap-2 ${deptConfig.color} text-white text-[9px] font-black uppercase tracking-widest px-4 py-2.5 rounded-xl`}>
-                        {deptConfig.icon} {deptConfig.label} Department
+                <div className={`${sidebarCollapsed ? "mx-2 mt-3 mb-1" : "mx-4 mt-4 mb-2"}`}>
+                    <div
+                        title={`${deptConfig.label} Department`}
+                        className={`flex items-center ${deptConfig.color} text-white text-[9px] font-black uppercase tracking-widest rounded-xl ${
+                            sidebarCollapsed ? "justify-center px-2 py-2.5" : "gap-2 px-4 py-2.5"
+                        }`}
+                    >
+                        {deptConfig.icon}
+                        {!sidebarCollapsed && <> {deptConfig.label} Department</>}
                     </div>
-                    <p className="text-white/25 text-[9px] mt-2 px-1 leading-relaxed">{deptConfig.description}</p>
+                    {!sidebarCollapsed && (
+                        <p className="text-white/25 text-[9px] mt-2 px-1 leading-relaxed">{deptConfig.description}</p>
+                    )}
                 </div>
 
                 {/* Nav tabs */}
-                <nav className="flex-1 px-4 mt-4 space-y-1">
+                <nav className={`flex-1 mt-4 space-y-1 ${sidebarCollapsed ? "px-2" : "px-4"}`}>
                     {allowedTabs.map(tabId => {
                         const tab = TAB_CONFIG[tabId];
                         const isActive = activeTab === tabId;
@@ -477,12 +626,26 @@ const EmployeeDashboard = () => {
                         return (
                             <button
                                 key={tabId}
+                                type="button"
+                                title={tab.label}
                                 onClick={() => setActiveTab(tabId)}
-                                className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl text-[11px] font-bold uppercase tracking-widest transition-all ${isActive ? "bg-primary text-white shadow-lg shadow-primary/20" : "text-white/40 hover:text-white hover:bg-white/5"}`}
+                                className={`relative w-full flex items-center rounded-2xl text-[11px] font-bold uppercase tracking-widest transition-all ${
+                                    sidebarCollapsed ? "justify-center px-0 py-3.5" : "gap-3 px-4 py-3.5"
+                                } ${isActive ? "bg-primary text-white shadow-lg shadow-primary/20" : "text-white/40 hover:text-white hover:bg-white/5"}`}
                             >
-                                {tab.icon} {tab.label}
-                                {badge > 0 && (
-                                    <span className={`ml-auto h-5 w-5 flex items-center justify-center rounded-full text-[9px] font-black ${tabId === "reservations" ? "bg-rose-500 text-white" : "bg-white/10 text-white"}`}>
+                                {tab.icon}
+                                {!sidebarCollapsed && (
+                                    <>
+                                        {tab.label}
+                                        {badge > 0 && (
+                                            <span className={`ml-auto h-5 w-5 flex items-center justify-center rounded-full text-[9px] font-black ${tabId === "reservations" ? "bg-rose-500 text-white" : "bg-white/10 text-white"}`}>
+                                                {badge}
+                                            </span>
+                                        )}
+                                    </>
+                                )}
+                                {sidebarCollapsed && badge > 0 && (
+                                    <span className="absolute top-1.5 right-1.5 h-4 min-w-4 px-1 rounded-full bg-rose-500 text-[8px] font-black flex items-center justify-center">
                                         {badge}
                                     </span>
                                 )}
@@ -492,40 +655,75 @@ const EmployeeDashboard = () => {
                 </nav>
 
                 {/* Employee card + sign out */}
-                <div className="p-5 border-t border-white/5">
-                    <div className="flex items-center gap-3 bg-white/5 p-3 rounded-2xl mb-3">
-                        <div className="h-9 w-9 bg-primary/20 rounded-full flex items-center justify-center font-black text-primary text-xs uppercase">
+                <div className={`border-t border-white/5 space-y-2 ${sidebarCollapsed ? "p-2" : "p-5"}`}>
+                    <button
+                        type="button"
+                        onClick={toggleSidebar}
+                        title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                        className={`w-full flex items-center rounded-xl text-white/30 hover:text-white hover:bg-white/5 text-[9px] font-black uppercase tracking-widest h-9 transition-colors ${
+                            sidebarCollapsed ? "justify-center" : "justify-start px-3 gap-2"
+                        }`}
+                    >
+                        {sidebarCollapsed ? <PanelLeft size={14} /> : <PanelLeftClose size={14} />}
+                        {!sidebarCollapsed && <span>Collapse menu</span>}
+                    </button>
+                    {!sidebarCollapsed ? (
+                        <div className="flex items-center gap-3 bg-white/5 p-3 rounded-2xl mb-1">
+                            <div className="h-9 w-9 bg-primary/20 rounded-full flex items-center justify-center font-black text-primary text-xs uppercase shrink-0">
+                                {currentEmployee?.name.split(" ").map(n => n[0]).join("")}
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-xs font-bold text-white leading-none truncate">{currentEmployee?.name}</p>
+                                <p className="text-[9px] text-white/30 font-bold uppercase tracking-tighter mt-0.5 truncate">{currentEmployee?.role}</p>
+                            </div>
+                        </div>
+                    ) : (
+                        <div
+                            title={currentEmployee?.name}
+                            className="h-9 w-9 mx-auto bg-primary/20 rounded-full flex items-center justify-center font-black text-primary text-xs uppercase"
+                        >
                             {currentEmployee?.name.split(" ").map(n => n[0]).join("")}
                         </div>
-                        <div>
-                            <p className="text-xs font-bold text-white leading-none">{currentEmployee?.name}</p>
-                            <p className="text-[9px] text-white/30 font-bold uppercase tracking-tighter mt-0.5">{currentEmployee?.role}</p>
-                        </div>
-                    </div>
+                    )}
                     <Button
                         variant="ghost"
                         onClick={() => erp.logout()}
-                        className="w-full justify-start text-white/30 hover:text-rose-400 hover:bg-rose-400/10 rounded-xl uppercase text-[9px] font-black tracking-widest h-9"
+                        title="Sign Out"
+                        className={`w-full text-white/30 hover:text-rose-400 hover:bg-rose-400/10 rounded-xl uppercase text-[9px] font-black tracking-widest h-9 ${
+                            sidebarCollapsed ? "justify-center px-0" : "justify-start"
+                        }`}
                     >
-                        <LogOut size={14} className="mr-2" /> Sign Out
+                        <LogOut size={14} className={sidebarCollapsed ? "" : "mr-2"} />
+                        {!sidebarCollapsed && "Sign Out"}
                     </Button>
                 </div>
             </aside>
 
             {/* Main */}
-            <main className="flex-1 overflow-y-auto">
-                <header className="sticky top-0 z-10 bg-[#F8F7F4]/80 backdrop-blur-sm border-b border-gray-200 px-10 py-5 flex items-center justify-between">
-                    <div>
-                        <h1 className="text-2xl font-display font-light uppercase tracking-tight text-gray-900">
-                            {TAB_CONFIG[activeTab]?.label}
-                        </h1>
-                        <p className="text-gray-400 text-[10px] font-bold uppercase tracking-widest mt-1">
-                            {activeTab === "tasks" ? `Assigned to ${currentEmployee?.name}` :
-                                activeTab === "reservations" ? `${pendingReservations.length} pending` :
-                                    `${erp.products.length} total products`}
-                        </p>
+            <main className="flex-1 overflow-y-auto min-w-0">
+                <header className="sticky top-0 z-10 bg-[#F8F7F4]/80 backdrop-blur-sm border-b border-gray-200 px-4 sm:px-10 py-5 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <button
+                            type="button"
+                            onClick={toggleSidebar}
+                            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                            className="h-9 w-9 rounded-xl border border-black/5 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-500 shrink-0"
+                        >
+                            {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+                        </button>
+                        <div className="min-w-0">
+                            <h1 className="text-2xl font-display font-light uppercase tracking-tight text-gray-900 truncate">
+                                {TAB_CONFIG[activeTab]?.label}
+                            </h1>
+                            <p className="text-gray-400 text-[10px] font-bold uppercase tracking-widest mt-1">
+                                {activeTab === "tasks" ? `Assigned to ${currentEmployee?.name}` :
+                                    activeTab === "reservations" ? `${pendingReservations.length} pending` :
+                                        `${erp.products.length} total products`}
+                            </p>
+                        </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 shrink-0">
+                        <NotificationBell enabled={!!erp.currentUser} />
                         <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-2xl border border-gray-100 shadow-sm">
                             <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                             <span className="text-[10px] font-bold text-gray-600 uppercase tracking-widest">Shift Active</span>

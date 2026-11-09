@@ -13,11 +13,14 @@ export interface Product {
   name: string;
   price: number;
   image: string;
+  images?: string[];
   tag?: string;
   featured?: boolean;
   description: string;
   category: string;
   modelUrl?: string; // Placeholder for 3D model path
+  sizes?: string[];
+  colors?: string[];
 }
 
 export const products: Product[] = [

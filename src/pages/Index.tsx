@@ -1,9 +1,13 @@
-
 import { useEffect } from "react";
 import Header from "@/components/Header";
 import HeroSection from "@/components/HeroSection";
+import LandingMarquee from "@/components/LandingMarquee";
 import CategoryBanner from "@/components/CategoryBanner";
+import AtelierStory from "@/components/AtelierStory";
 import ProductGrid from "@/components/ProductGrid";
+import FittingRitual from "@/components/FittingRitual";
+import ClientNotes from "@/components/ClientNotes";
+import BoutiqueVisit from "@/components/BoutiqueVisit";
 import SpecialOffer from "@/components/SpecialOffer";
 import Footer from "@/components/Footer";
 import { useLocation } from "react-router-dom";
@@ -28,8 +32,13 @@ const Index = () => {
       <Header />
       <main>
         <HeroSection />
+        <LandingMarquee />
+        <AtelierStory />
         <CategoryBanner />
         <ProductGrid />
+        <FittingRitual />
+        <ClientNotes />
+        <BoutiqueVisit />
         <SpecialOffer />
       </main>
       <Footer />

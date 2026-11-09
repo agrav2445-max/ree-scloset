@@ -9,7 +9,7 @@ import {
     ArrowDownCircle, ArrowUpCircle, Users,
     Settings, LogOut, Package, Image as ImageIcon,
     CheckCircle2, XCircle, Mail, Phone, Briefcase,
-    ChevronRight, Search, Bell, Layers, Tag, Trash2, Edit2, Lock, FileText, Calendar, ShieldCheck, RefreshCw
+    ChevronRight, Search, Layers, Tag, Trash2, Edit2, Lock, FileText, Calendar, ShieldCheck, RefreshCw, Sparkles, PanelLeftClose, PanelLeft
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import logo from "@/assets/logo.png";
+import ReservationPaymentDialog, {
+    reservationPrice,
+    type PaymentDialogMode,
+    type ReservationPaymentTarget,
+} from "@/components/ReservationPaymentDialog";
+import { mediaUrl } from "@/lib/media";
+import NotificationBell from "@/components/NotificationBell";
+import { prepareProductImages } from "@/lib/image-enhance";
+import { Switch } from "@/components/ui/switch";
+import ListFilterBar from "@/components/ListFilterBar";
 
 const Admin = () => {
     const erp = useERPStore();
@@ -41,6 +51,37 @@ const Admin = () => {
     const [selectedColors, setSelectedColors] = useState<string[]>([]);
     const [selectedInventoryProduct, setSelectedInventoryProduct] = useState<string>("");
     const [editingProduct, setEditingProduct] = useState<any>(null);
+    const [payDialogOpen, setPayDialogOpen] = useState(false);
+    const [payDialogMode, setPayDialogMode] = useState<PaymentDialogMode>("partial");
+    const [payTarget, setPayTarget] = useState<ReservationPaymentTarget | null>(null);
+    const [enhanceImages, setEnhanceImages] = useState(false);
+    const [imageBusy, setImageBusy] = useState(false);
+    const [reservationFilter, setReservationFilter] = useState("open");
+    const [orderFilter, setOrderFilter] = useState("all");
+    const [employeeFilter, setEmployeeFilter] = useState("all");
+    const [reservationSearch, setReservationSearch] = useState("");
+    const [viewingLocationId, setViewingLocationId] = useState<string | null>(null);
+    const [auditInterval, setAuditInterval] = useState<"day" | "week" | "month" | "quarter" | "year" | "all">("week");
+    const [assignTaskOpen, setAssignTaskOpen] = useState(false);
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+        try {
+            return localStorage.getItem("admin-sidebar-collapsed") === "1";
+        } catch {
+            return false;
+        }
+    });
+
+    const PRESET_COLORS = ["Black", "White", "Gold", "Silver", "Pink", "Red", "Blue", "Emerald", "Nude"];
+
+    const toggleSidebar = () => {
+        setSidebarCollapsed((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem("admin-sidebar-collapsed", next ? "1" : "0");
+            } catch { /* ignore */ }
+            return next;
+        });
+    };
 
     useEffect(() => {
         erp.fetchERPState();
@@ -50,7 +91,154 @@ const Admin = () => {
     const cashRevenue = erp.getCashReceived();
     const totalCOGS = erp.getTotalCOGS();
     const inventoryValue = erp.getInventoryValue();
-    const netProfit = accrualRevenue - totalCOGS;
+    const grossProfit = erp.getGrossProfit();
+    const depositsHeld = erp.getDepositsHeld();
+    const receivables = erp.getReceivables();
+    const grossMargin = accrualRevenue > 0 ? (grossProfit / accrualRevenue) * 100 : 0;
+
+    const OPEN_RES_STATUSES = [
+        "pending",
+        "reserved",
+        "confirmed_prepaid",
+        "confirmed_paid_fully",
+        "confirmed_no_prepayment",
+    ];
+
+    const reservationDue = (res: (typeof erp.reservations)[0]) => {
+        const variant = erp.variants.find((v) => v.id === res.product_variant_id) || (res as any).variant;
+        const product = erp.products.find((p) => p.id === variant?.product_id) || (res as any).variant?.product;
+        const price = reservationPrice(variant, product);
+        const paid = Number(res.prepayment_amount || 0);
+        return Math.max(0, price - paid);
+    };
+
+    const filteredAuditLogs = useMemo(() => {
+        const logs = erp.logs || [];
+        if (auditInterval === "all") return logs;
+        const spans: Record<string, number> = {
+            day: 1,
+            week: 7,
+            month: 30,
+            quarter: 90,
+            year: 365,
+        };
+        const cutoff = Date.now() - (spans[auditInterval] || 7) * 24 * 60 * 60 * 1000;
+        return logs.filter((l) => new Date(l.timestamp).getTime() >= cutoff);
+    }, [erp.logs, auditInterval]);
+
+    const viewingLocation = useMemo(
+        () => erp.locations.find((l) => l.id === viewingLocationId) || null,
+        [erp.locations, viewingLocationId]
+    );
+
+    const downloadAuditCsv = () => {
+        const rows = [
+            ["Timestamp", "Operator", "Action", "Entity", "Entity ID", "Details"],
+            ...filteredAuditLogs.map((l) => [
+                l.timestamp,
+                l.user,
+                l.action,
+                l.entity,
+                l.entity_id,
+                l.details,
+            ]),
+        ];
+        const csv = rows
+            .map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))
+            .join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `audit-${auditInterval}-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast.success(`Downloaded ${filteredAuditLogs.length} audit entries`);
+    };
+
+    const filteredReservations = useMemo(() => {
+        let list = erp.reservations.slice().reverse();
+        const q = reservationSearch.trim().toLowerCase();
+        if (q) {
+            list = list.filter(
+                (r) =>
+                    r.customer_name.toLowerCase().includes(q) ||
+                    (r.customer_phone || "").includes(q) ||
+                    (r.notes || "").toLowerCase().includes(q)
+            );
+        }
+        switch (reservationFilter) {
+            case "open":
+                return list.filter((r) => OPEN_RES_STATUSES.includes(r.status));
+            case "pending":
+                return list.filter((r) => r.status === "pending" || r.status === "reserved");
+            case "prepaid":
+                return list.filter((r) => r.status === "confirmed_prepaid" || r.status === "confirmed_paid_fully");
+            case "unpaid":
+                return list.filter((r) => OPEN_RES_STATUSES.includes(r.status) && reservationDue(r) > 0);
+            case "completed":
+                return list.filter((r) => r.status === "completed");
+            case "cancelled":
+                return list.filter((r) => r.status === "cancelled" || r.status === "expired");
+            default:
+                return list;
+        }
+    }, [erp.reservations, erp.variants, erp.products, reservationFilter, reservationSearch]);
+
+    const reservationFilterOptions = useMemo(() => {
+        const all = erp.reservations;
+        const count = (pred: (r: (typeof all)[0]) => boolean) => all.filter(pred).length;
+        return [
+            { id: "all", label: "All", count: all.length },
+            { id: "open", label: "Open", count: count((r) => OPEN_RES_STATUSES.includes(r.status)) },
+            { id: "pending", label: "Pending", count: count((r) => r.status === "pending" || r.status === "reserved") },
+            { id: "prepaid", label: "Prepaid", count: count((r) => r.status === "confirmed_prepaid" || r.status === "confirmed_paid_fully") },
+            { id: "unpaid", label: "Balance due", count: count((r) => OPEN_RES_STATUSES.includes(r.status) && reservationDue(r) > 0) },
+            { id: "completed", label: "Completed", count: count((r) => r.status === "completed") },
+            { id: "cancelled", label: "Cancelled", count: count((r) => r.status === "cancelled" || r.status === "expired") },
+        ];
+    }, [erp.reservations, erp.variants, erp.products]);
+
+    const filteredOrders = useMemo(() => {
+        const list = erp.orders.slice().reverse();
+        return list.filter((o) => {
+            const invoice = erp.invoices.find((inv) => inv.order_id === o.id);
+            const status = invoice?.status || "unpaid";
+            if (orderFilter === "all") return true;
+            if (orderFilter === "paid") return status === "paid";
+            if (orderFilter === "partial") return status === "partial";
+            if (orderFilter === "unpaid") return status === "unpaid" || !invoice;
+            return true;
+        });
+    }, [erp.orders, erp.invoices, orderFilter]);
+
+    const orderFilterOptions = useMemo(() => {
+        const withStatus = erp.orders.map((o) => {
+            const invoice = erp.invoices.find((inv) => inv.order_id === o.id);
+            return invoice?.status || "unpaid";
+        });
+        return [
+            { id: "all", label: "All", count: erp.orders.length },
+            { id: "paid", label: "Paid", count: withStatus.filter((s) => s === "paid").length },
+            { id: "partial", label: "Partial", count: withStatus.filter((s) => s === "partial").length },
+            { id: "unpaid", label: "Unpaid", count: withStatus.filter((s) => s === "unpaid").length },
+        ];
+    }, [erp.orders, erp.invoices]);
+
+    const filteredEmployees = useMemo(() => {
+        if (employeeFilter === "all") return erp.employees;
+        return erp.employees.filter((e) => e.department === employeeFilter);
+    }, [erp.employees, employeeFilter]);
+
+    const employeeFilterOptions = useMemo(
+        () => [
+            { id: "all", label: "All staff", count: erp.employees.length },
+            { id: "sales", label: "Sales", count: erp.employees.filter((e) => e.department === "sales").length },
+            { id: "warehouse", label: "Warehouse", count: erp.employees.filter((e) => e.department === "warehouse").length },
+            { id: "management", label: "Management", count: erp.employees.filter((e) => e.department === "management").length },
+        ],
+        [erp.employees]
+    );
 
     const handleInventorySubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         if (erp.isPeriodLocked) {
@@ -60,24 +248,31 @@ const Admin = () => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         const variantId = formData.get("variantId") as string;
-        const sellingPrice = Number(formData.get("sellingPrice"));
+        const locationId = formData.get("locationId") as string;
 
-        // Update product selling price
-        const variant = erp.variants.find(v => v.id === variantId);
-        if (variant) {
-            await erp.updateProduct(variant.product_id, { selling_price: sellingPrice });
+        if (!variantId) {
+            toast.error("Please select a size / color variant");
+            return;
+        }
+        if (!locationId) {
+            toast.error("Please select a warehouse / store location");
+            return;
         }
 
-        await erp.addBatch({
-            product_variant_id: variantId,
-            location_id: (formData.get("locationId") as string) || "main",
-            quantity_remaining: Number(formData.get("quantity")),
-            unit_cost: Number(formData.get("cost")),
-            purchase_date: new Date().toISOString()
-        });
-        toast.success("Stock batch added and selling price updated");
-        setSelectedInventoryProduct("");
-        (e.target as HTMLFormElement).reset();
+        try {
+            await erp.addBatch({
+                product_variant_id: variantId,
+                location_id: locationId,
+                quantity_remaining: Number(formData.get("quantity")),
+                unit_cost: Number(formData.get("cost")),
+                purchase_date: new Date().toISOString()
+            });
+            toast.success("Stock batch added");
+            setSelectedInventoryProduct("");
+            (e.target as HTMLFormElement).reset();
+        } catch (err: any) {
+            toast.error(err.message || "Failed to add stock batch");
+        }
     };
 
     const [selectedQuickSaleVariant, setSelectedQuickSaleVariant] = useState<string>("");
@@ -157,36 +352,31 @@ const Admin = () => {
         const formData = new FormData(e.currentTarget);
 
         let images: string[] = [];
-        const files = formData.getAll("images") as File[];
-        if (files.length > 0 && files[0].name) {
-            images = await Promise.all(
-                files.map((file) => {
-                    return new Promise<string>((resolve) => {
-                        const reader = new FileReader();
-                        reader.onloadend = () => {
-                            const img = new Image();
-                            img.onload = () => {
-                                const canvas = document.createElement('canvas');
-                                let width = img.width;
-                                let height = img.height;
-                                // Resize if larger than 1200px
-                                const maxDim = 1200;
-                                if (width > maxDim || height > maxDim) {
-                                    if (width > height) { height *= maxDim / width; width = maxDim; }
-                                    else { width *= maxDim / height; height = maxDim; }
-                                }
-                                canvas.width = width;
-                                canvas.height = height;
-                                const ctx = canvas.getContext('2d');
-                                ctx?.drawImage(img, 0, 0, width, height);
-                                resolve(canvas.toDataURL('image/jpeg', 0.6)); // Compress to JPEG
-                            };
-                            img.src = reader.result as string;
-                        };
-                        reader.readAsDataURL(file);
-                    });
-                })
-            );
+        const files = (formData.getAll("images") as File[]).filter((f) => f && f.name && f.size > 0);
+        if (files.length > 0) {
+            try {
+                setImageBusy(true);
+                const toastId = toast.loading(
+                    enhanceImages ? "Enhancing images (downloads free model once)…" : "Processing images…"
+                );
+                images = await prepareProductImages(files, {
+                    enhance: enhanceImages,
+                    onProgress: (msg) => toast.loading(msg, { id: toastId }),
+                });
+                const allPng = images.every((src) => src.startsWith("data:image/png"));
+                toast.success(
+                    enhanceImages && allPng
+                        ? "Background removed — images enhanced"
+                        : "Images ready",
+                    { id: toastId }
+                );
+            } catch (err: any) {
+                toast.error(err?.message || "Image processing failed");
+                setImageBusy(false);
+                return;
+            } finally {
+                setImageBusy(false);
+            }
         } else {
             images = ["/placeholder.svg"];
         }
@@ -229,6 +419,7 @@ const Admin = () => {
             toast.success("Product and variants created successfully");
             setSelectedSizes([]);
             setSelectedColors([]);
+            setEnhanceImages(false);
             (e.target as HTMLFormElement).reset();
         } catch (err: any) {
             toast.error("Failed to save product: " + (err.message || "Unknown error"));
@@ -242,35 +433,31 @@ const Admin = () => {
         const productId = editingProduct.id;
 
         let images = editingProduct.images;
-        const files = formData.getAll("images") as File[];
-        if (files.length > 0 && files[0].name) {
-            images = await Promise.all(
-                files.map((file) => {
-                    return new Promise<string>((resolve) => {
-                        const reader = new FileReader();
-                        reader.onloadend = () => {
-                            const img = new Image();
-                            img.onload = () => {
-                                const canvas = document.createElement('canvas');
-                                let width = img.width;
-                                let height = img.height;
-                                const maxDim = 1200;
-                                if (width > maxDim || height > maxDim) {
-                                    if (width > height) { height *= maxDim / width; width = maxDim; }
-                                    else { width *= maxDim / height; height = maxDim; }
-                                }
-                                canvas.width = width;
-                                canvas.height = height;
-                                const ctx = canvas.getContext('2d');
-                                ctx?.drawImage(img, 0, 0, width, height);
-                                resolve(canvas.toDataURL('image/jpeg', 0.6));
-                            };
-                            img.src = reader.result as string;
-                        };
-                        reader.readAsDataURL(file);
-                    });
-                })
-            );
+        const files = (formData.getAll("images") as File[]).filter((f) => f && f.name && f.size > 0);
+        if (files.length > 0) {
+            try {
+                setImageBusy(true);
+                const toastId = toast.loading(
+                    enhanceImages ? "Enhancing images (downloads free model once)…" : "Processing images…"
+                );
+                images = await prepareProductImages(files, {
+                    enhance: enhanceImages,
+                    onProgress: (msg) => toast.loading(msg, { id: toastId }),
+                });
+                const allPng = images.every((src) => src.startsWith("data:image/png"));
+                toast.success(
+                    enhanceImages && allPng
+                        ? "Background removed — images enhanced"
+                        : "Images ready",
+                    { id: toastId }
+                );
+            } catch (err: any) {
+                toast.error(err?.message || "Image processing failed");
+                setImageBusy(false);
+                return;
+            } finally {
+                setImageBusy(false);
+            }
         }
 
         try {
@@ -289,6 +476,7 @@ const Admin = () => {
             setEditingProduct(null);
             setSelectedSizes([]);
             setSelectedColors([]);
+            setEnhanceImages(false);
         } catch (err: any) {
             toast.error("Update failed: " + (err.message || "Unknown error"));
         }
@@ -359,52 +547,95 @@ const Admin = () => {
     return (
         <div className="flex h-screen bg-[#F8F9FA] overflow-hidden font-sans">
             {/* PROFESSIONAL SIDEBAR */}
-            <aside className="w-64 bg-[#1A1C1E] text-white flex flex-col shadow-2xl z-50">
-                <div className="p-8 flex flex-col items-center">
-                    <img src={logo} className="h-16 w-16 rounded-full mb-4 border-2 border-primary/20 p-1 mix-blend-screen" />
-                    <h2 className="text-sm font-display tracking-[0.3em] uppercase text-primary font-bold">Rinas Closet</h2>
-                    <span className="text-[10px] text-white/40 uppercase tracking-widest mt-1">Management Suite</span>
+            <aside
+                className={`${sidebarCollapsed ? "w-[72px]" : "w-64"} bg-[#1A1C1E] text-white flex flex-col shadow-2xl z-50 h-screen min-h-0 transition-[width] duration-300 ease-in-out shrink-0`}
+            >
+                <div className={`flex flex-col items-center shrink-0 ${sidebarCollapsed ? "p-4 pt-6" : "p-8"}`}>
+                    <img
+                        src={logo}
+                        className={`${sidebarCollapsed ? "h-10 w-10 mb-0" : "h-16 w-16 mb-4"} rounded-full border-2 border-primary/20 p-1 mix-blend-screen transition-all duration-300`}
+                        alt="Rina's Closet"
+                    />
+                    {!sidebarCollapsed && (
+                        <>
+                            <h2 className="text-sm font-display tracking-[0.3em] uppercase text-primary font-bold">Rinas Closet</h2>
+                            <span className="text-[10px] text-white/40 uppercase tracking-widest mt-1">Management Suite</span>
+                        </>
+                    )}
                 </div>
 
-                <nav className="flex-1 mt-4 px-4 space-y-1 overflow-y-auto">
+                <nav className={`flex-1 min-h-0 mt-2 space-y-1 overflow-y-auto pb-4 ${sidebarCollapsed ? "px-2" : "px-4"}`}>
                     {menuItems.map((item) => (
                         <button
                             key={item.id}
+                            type="button"
+                            title={item.label}
                             onClick={() => setActiveView(item.id)}
-                            className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-lg text-sm transition-all duration-200 group ${activeView === item.id
-                                ? "bg-primary text-white shadow-lg shadow-primary/20"
-                                : "text-white/60 hover:bg-white/5 hover:text-white"
-                                }`}
+                            className={`w-full flex items-center rounded-lg text-sm transition-all duration-200 group ${
+                                sidebarCollapsed ? "justify-center px-0 py-3" : "gap-3 px-4 py-3"
+                            } ${
+                                activeView === item.id
+                                    ? "bg-primary text-white shadow-lg shadow-primary/20"
+                                    : "text-white/60 hover:bg-white/5 hover:text-white"
+                            }`}
                         >
-                            <item.icon size={18} className={activeView === item.id ? "text-white" : "text-white/40 group-hover:text-white"} />
-                            <span className="font-medium">{item.label}</span>
-                            {activeView === item.id && <ChevronRight size={14} className="ml-auto opacity-60" />}
+                            <item.icon size={18} className={activeView === item.id ? "text-white shrink-0" : "text-white/40 group-hover:text-white shrink-0"} />
+                            {!sidebarCollapsed && (
+                                <>
+                                    <span className="font-medium truncate">{item.label}</span>
+                                    {activeView === item.id && <ChevronRight size={14} className="ml-auto opacity-60 shrink-0" />}
+                                </>
+                            )}
                         </button>
                     ))}
                 </nav>
 
-                <div className="p-6 mt-auto border-t border-white/5">
-                    <Link to="/" className="flex items-center gap-3 text-white/40 hover:text-white text-sm transition-colors group">
-                        <LogOut size={16} />
-                        <span>Return to Boutique</span>
+                <div className={`shrink-0 border-t border-white/5 bg-[#1A1C1E] space-y-2 ${sidebarCollapsed ? "p-2" : "p-6"}`}>
+                    <button
+                        type="button"
+                        onClick={toggleSidebar}
+                        title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                        className={`w-full flex items-center rounded-lg text-white/40 hover:text-white hover:bg-white/5 text-sm transition-colors ${
+                            sidebarCollapsed ? "justify-center py-3" : "gap-3 px-2 py-2"
+                        }`}
+                    >
+                        {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+                        {!sidebarCollapsed && <span>Collapse menu</span>}
+                    </button>
+                    <Link
+                        to="/"
+                        title="Return to Boutique"
+                        className={`flex items-center text-white/40 hover:text-white text-sm transition-colors group ${
+                            sidebarCollapsed ? "justify-center py-2" : "gap-3"
+                        }`}
+                    >
+                        <LogOut size={16} className="shrink-0" />
+                        {!sidebarCollapsed && <span>Return to Boutique</span>}
                     </Link>
                 </div>
             </aside>
 
             {/* MAIN CONTENT AREA */}
-            <div className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex-1 flex flex-col overflow-hidden min-w-0">
                 {/* TOP BAR */}
-                <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-8 z-40">
-                    <div className="flex items-center gap-4 bg-gray-50 border border-gray-100 rounded-full px-4 py-1.5 w-96">
-                        <Search size={16} className="text-gray-400" />
-                        <input type="text" placeholder="Search transactions, products, or employees..." className="bg-transparent text-sm focus:outline-none w-full text-gray-600" />
+                <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-8 z-40">
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <button
+                            type="button"
+                            onClick={toggleSidebar}
+                            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                            className="h-9 w-9 rounded-lg border border-gray-100 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-500 shrink-0"
+                        >
+                            {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+                        </button>
+                        <div className="flex items-center gap-4 bg-gray-50 border border-gray-100 rounded-full px-4 py-1.5 w-full max-w-md">
+                            <Search size={16} className="text-gray-400 shrink-0" />
+                            <input type="text" placeholder="Search transactions, products, or employees..." className="bg-transparent text-sm focus:outline-none w-full text-gray-600" />
+                        </div>
                     </div>
 
-                    <div className="flex items-center gap-6">
-                        <button className="relative text-gray-500 hover:text-primary transition-colors">
-                            <Bell size={20} />
-                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white text-[10px] flex items-center justify-center rounded-full border-2 border-white">3</span>
-                        </button>
+                    <div className="flex items-center gap-6 shrink-0 ml-4">
+                        <NotificationBell enabled />
                         <div className="h-8 w-px bg-gray-200" />
                         <div className="flex items-center gap-3">
                             <div className="text-right hidden sm:block">
@@ -431,18 +662,62 @@ const Admin = () => {
                                     <Button variant="outline" className="rounded-lg border-gray-200" onClick={() => erp.setCostMethod(erp.costMethod === 'FIFO' ? 'LIFO' : 'FIFO')}>
                                         Valuation: {erp.costMethod}
                                     </Button>
-                                    <Button onClick={handleMockSale} className="rounded-lg bg-primary text-white shadow-lg shadow-primary/20">
-                                        Simulate Sale
+                                    <Button variant="outline" className="rounded-lg border-gray-200" onClick={() => erp.fetchERPState()}>
+                                        <RefreshCw size={14} className="mr-2" /> Refresh
                                     </Button>
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                                 {[
-                                    { label: "Inventory Value", value: inventoryValue, icon: Box, color: "text-blue-600", bg: "bg-blue-50" },
-                                    { label: "Total Revenue", value: accrualRevenue, icon: TrendingUp, color: "text-emerald-600", bg: "bg-emerald-50" },
-                                    { label: "Cost (COGS)", value: totalCOGS, icon: ArrowDownCircle, color: "text-rose-600", bg: "bg-rose-50" },
-                                    { label: "Net Profit", value: netProfit, icon: Wallet, color: "text-primary", bg: "bg-primary/5" },
+                                    {
+                                        label: "Inventory Value",
+                                        value: inventoryValue,
+                                        hint: "What your remaining stock cost you to buy.",
+                                        icon: Box,
+                                        color: "text-blue-600",
+                                        bg: "bg-blue-50",
+                                    },
+                                    {
+                                        label: "Revenue",
+                                        value: accrualRevenue,
+                                        hint: "Total sales booked when fittings are finalized.",
+                                        icon: TrendingUp,
+                                        color: "text-emerald-600",
+                                        bg: "bg-emerald-50",
+                                    },
+                                    {
+                                        label: "Cash on Hand",
+                                        value: cashRevenue,
+                                        hint: "Money actually received (cash, transfer, prepays).",
+                                        icon: Wallet,
+                                        color: "text-teal-600",
+                                        bg: "bg-teal-50",
+                                    },
+                                    {
+                                        label: "Deposits Held",
+                                        value: depositsHeld,
+                                        hint: "Customer prepays waiting to be closed as a sale.",
+                                        icon: Receipt,
+                                        color: "text-amber-600",
+                                        bg: "bg-amber-50",
+                                    },
+                                    {
+                                        label: "COGS",
+                                        value: totalCOGS,
+                                        hint: "Cost of goods sold — what sold items cost you.",
+                                        icon: ArrowDownCircle,
+                                        color: "text-rose-600",
+                                        bg: "bg-rose-50",
+                                    },
+                                    {
+                                        label: "Gross Profit",
+                                        value: grossProfit,
+                                        hint: `Revenue minus COGS (${grossMargin.toFixed(0)}% margin).`,
+                                        icon: BarChart3,
+                                        color: "text-primary",
+                                        bg: "bg-primary/10",
+                                    },
                                 ].map((stat, i) => (
                                     <Card key={i} className="border-none shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                                         <CardHeader className="pb-2 flex flex-row items-center justify-between">
@@ -452,8 +727,10 @@ const Admin = () => {
                                             </div>
                                         </CardHeader>
                                         <CardContent>
-                                            <p className="text-3xl font-bold text-gray-900">${stat.value.toLocaleString()}</p>
-                                            <div className="mt-2 text-[10px] text-gray-400 font-medium">Updated 2 minutes ago</div>
+                                            <p className="text-2xl font-bold text-gray-900">${Number(stat.value).toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
+                                            <p className="mt-2 text-[11px] text-gray-500 leading-snug">
+                                                {stat.hint}
+                                            </p>
                                         </CardContent>
                                     </Card>
                                 ))}
@@ -596,8 +873,9 @@ const Admin = () => {
                                                     </select>
                                                 </div>
                                                 <div className="space-y-2">
-                                                    <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Retail Price (ETB)</Label>
+                                                    <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Retail Price — customer pays ($)</Label>
                                                     <Input name="selling_price" type="number" step="0.01" required placeholder="0.00" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-medium" />
+                                                    <p className="text-[10px] text-gray-400 italic">Set once in Catalog. Change it later by editing the product.</p>
                                                 </div>
                                                 <div className="space-y-2">
                                                     <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Description</Label>
@@ -627,7 +905,7 @@ const Admin = () => {
                                             <div className="space-y-4">
                                                 <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Available Colors</Label>
                                                 <div className="flex flex-wrap gap-2 mb-3">
-                                                    {["Black", "White", "Gold", "Silver", "Pink", "Red", "Blue", "Emerald", "Nude"].map(color => (
+                                                    {PRESET_COLORS.map(color => (
                                                         <Button
                                                             type="button"
                                                             key={color}
@@ -663,7 +941,7 @@ const Admin = () => {
                                                         className="h-11 px-4 rounded-xl"
                                                         onClick={() => {
                                                             const input = document.getElementById('custom-color-input') as HTMLInputElement;
-                                                            const val = input.value.trim();
+                                                            const val = input?.value.trim();
                                                             if (val && !selectedColors.includes(val)) {
                                                                 setSelectedColors([...selectedColors, val]);
                                                                 input.value = "";
@@ -673,11 +951,11 @@ const Admin = () => {
                                                         Add
                                                     </Button>
                                                 </div>
-                                                {selectedColors.length > 9 && (
-                                                    <div className="flex flex-wrap gap-1 pt-1">
-                                                        {selectedColors.filter(c => !["Black", "White", "Gold", "Silver", "Pink", "Red", "Blue", "Emerald", "Nude"].includes(c)).map(c => (
-                                                            <Badge key={c} variant="secondary" className="px-2 py-0.5 text-[10px] bg-gray-100">
-                                                                {c} <button type="button" onClick={() => setSelectedColors(prev => prev.filter(col => col !== c))} className="ml-1 text-gray-400">×</button>
+                                                {selectedColors.filter(c => !PRESET_COLORS.includes(c)).length > 0 && (
+                                                    <div className="flex flex-wrap gap-1 pt-2">
+                                                        {selectedColors.filter(c => !PRESET_COLORS.includes(c)).map(c => (
+                                                            <Badge key={c} variant="secondary" className="px-2 py-1 text-[10px] bg-primary/10 text-primary border border-primary/20">
+                                                                {c} <button type="button" onClick={() => setSelectedColors(prev => prev.filter(col => col !== c))} className="ml-1 opacity-60 hover:opacity-100">×</button>
                                                             </Badge>
                                                         ))}
                                                     </div>
@@ -686,8 +964,27 @@ const Admin = () => {
                                             <div className="space-y-2">
                                                 <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Images (Upload)</Label>
                                                 <Input name="images" type="file" multiple accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-primary/20 transition-all cursor-pointer" />
+                                                <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/10 bg-primary/[0.04] px-4 py-3">
+                                                    <div className="flex gap-2 min-w-0">
+                                                        <Sparkles size={16} className="text-primary shrink-0 mt-0.5" />
+                                                        <div>
+                                                            <p className="text-xs font-bold text-gray-800">Enhance images (free)</p>
+                                                            <p className="text-[10px] text-gray-500 leading-snug mt-0.5">
+                                                                Removes busy backgrounds in the browser — no AI subscription. First use downloads a small model.
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <Switch
+                                                        checked={enhanceImages}
+                                                        onCheckedChange={setEnhanceImages}
+                                                        disabled={imageBusy}
+                                                        aria-label="Enhance images"
+                                                    />
+                                                </div>
                                             </div>
-                                            <Button type="submit" className="w-full h-14 rounded-xl bg-primary text-white font-bold shadow-lg shadow-primary/20 text-lg">Save to Product Registry</Button>
+                                            <Button type="submit" disabled={imageBusy} className="w-full h-14 rounded-xl bg-primary text-white font-bold shadow-lg shadow-primary/20 text-lg">
+                                                {imageBusy ? "Processing images…" : "Save to Product Registry"}
+                                            </Button>
                                         </form>
                                     </DialogContent>
                                 </Dialog>
@@ -708,7 +1005,7 @@ const Admin = () => {
                                                 <Input name="name" defaultValue={editingProduct?.name} required className="h-12 rounded-xl" />
                                             </div>
                                             <div className="space-y-2">
-                                                <Label className="text-[10px] uppercase font-bold text-gray-400">Retail Price (ETB)</Label>
+                                                <Label className="text-[10px] uppercase font-bold text-gray-400">Retail Price — customer pays ($)</Label>
                                                 <Input name="selling_price" type="number" step="0.01" defaultValue={editingProduct?.selling_price} required className="h-12 rounded-xl" />
                                             </div>
                                         </div>
@@ -750,10 +1047,29 @@ const Admin = () => {
                                         </div>
                                         <div className="space-y-2">
                                             <Label className="text-[10px] uppercase font-bold text-gray-400">Product Images</Label>
-                                            <Input name="images" type="file" multiple className="h-12 rounded-xl border-gray-100 bg-gray-50" />
+                                            <Input name="images" type="file" multiple accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50" />
                                             <p className="text-[9px] text-gray-400 italic">Leave empty to keep existing images.</p>
+                                            <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/10 bg-primary/[0.04] px-4 py-3">
+                                                <div className="flex gap-2 min-w-0">
+                                                    <Sparkles size={16} className="text-primary shrink-0 mt-0.5" />
+                                                    <div>
+                                                        <p className="text-xs font-bold text-gray-800">Enhance new images (free)</p>
+                                                        <p className="text-[10px] text-gray-500 leading-snug mt-0.5">
+                                                            Only applies to newly uploaded files. Removes background with free on-device AI.
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <Switch
+                                                    checked={enhanceImages}
+                                                    onCheckedChange={setEnhanceImages}
+                                                    disabled={imageBusy}
+                                                    aria-label="Enhance images"
+                                                />
+                                            </div>
                                         </div>
-                                        <Button type="submit" className="w-full h-14 rounded-xl bg-black text-white font-bold text-md">Update Registry Listing</Button>
+                                        <Button type="submit" disabled={imageBusy} className="w-full h-14 rounded-xl bg-black text-white font-bold text-md">
+                                            {imageBusy ? "Processing images…" : "Update Registry Listing"}
+                                        </Button>
                                     </form>
                                 </DialogContent>
                             </Dialog>
@@ -765,7 +1081,9 @@ const Admin = () => {
                                         <div className="relative h-64 overflow-hidden bg-gray-100">
                                             <img src={product.images?.[0] || "/placeholder.svg"} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
                                             <div className="absolute top-3 right-3 flex flex-col gap-2">
-                                                <span className="bg-white/90 backdrop-blur-sm text-[10px] font-bold px-3 py-1 rounded-full text-gray-800 shadow-sm border border-gray-200/50 uppercase tracking-widest">{product.category_id}</span>
+                                                <span className="bg-white/90 backdrop-blur-sm text-[10px] font-bold px-3 py-1 rounded-full text-gray-800 shadow-sm border border-gray-200/50 uppercase tracking-widest">
+                                                    {erp.categories.find(c => c.id === product.category_id)?.name || product.category_id}
+                                                </span>
                                             </div>
                                         </div>
                                         <CardContent className="p-6">
@@ -773,7 +1091,7 @@ const Admin = () => {
                                                 <h3 className="font-bold text-gray-800 text-lg leading-tight">{product.name}</h3>
                                                 <div className="flex items-center gap-2">
                                                     <div className="flex items-center gap-1">
-                                                        <p className="text-primary font-bold text-xl">${product.selling_price}</p>
+                                                        <p className="text-primary font-bold text-xl">${Number(product.selling_price).toLocaleString()}</p>
                                                         <Button
                                                             variant="ghost"
                                                             size="sm"
@@ -792,8 +1110,12 @@ const Admin = () => {
                                                             className="h-8 w-8 p-0 text-gray-300 hover:text-rose-500 hover:bg-rose-50"
                                                             onClick={async () => {
                                                                 if (confirm(`Are you sure you want to delete ${product.name}?`)) {
-                                                                    await erp.deleteProduct(product.id);
-                                                                    toast.success("Product removed from catalog");
+                                                                    try {
+                                                                        await erp.deleteProduct(product.id);
+                                                                        toast.success("Product removed from catalog");
+                                                                    } catch (err: any) {
+                                                                        toast.error(err.message || "Failed to delete product");
+                                                                    }
                                                                 }
                                                             }}
                                                         >
@@ -931,13 +1253,92 @@ const Admin = () => {
                                                     <div className="flex items-center gap-1 text-[10px] font-bold text-gray-500">
                                                         <Phone size={10} /> {loc.contact_phone || "No contact"}
                                                     </div>
-                                                    <Button variant="ghost" className="h-8 px-3 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-gray-50">View Details</Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        className="h-8 px-3 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-gray-50"
+                                                        onClick={() => setViewingLocationId(loc.id)}
+                                                    >
+                                                        View Details
+                                                    </Button>
                                                 </div>
                                             </CardContent>
                                         </Card>
                                     );
                                 })}
                             </div>
+
+                            <Dialog open={!!viewingLocation} onOpenChange={(open) => !open && setViewingLocationId(null)}>
+                                <DialogContent className="rounded-2xl border-none shadow-2xl max-w-lg p-0 overflow-hidden">
+                                    {viewingLocation && (() => {
+                                        const locBatches = erp.batches.filter((b) => b.location_id === viewingLocation.id);
+                                        const totalUnits = locBatches.reduce((sum, b) => sum + b.quantity_remaining, 0);
+                                        const totalValue = locBatches.reduce((sum, b) => sum + b.quantity_remaining * b.unit_cost, 0);
+                                        return (
+                                            <>
+                                                <div className="bg-[#111214] p-6 text-white">
+                                                    <DialogHeader>
+                                                        <DialogTitle className="text-xl font-bold">{viewingLocation.name}</DialogTitle>
+                                                        <DialogDescription className="text-white/50 text-xs capitalize">
+                                                            {viewingLocation.type} · {viewingLocation.address || "No address"}
+                                                        </DialogDescription>
+                                                    </DialogHeader>
+                                                </div>
+                                                <div className="p-6 space-y-5">
+                                                    <div className="grid grid-cols-3 gap-3">
+                                                        <div className="rounded-xl bg-gray-50 p-3">
+                                                            <p className="text-[9px] font-black uppercase text-gray-400 tracking-widest">Units</p>
+                                                            <p className="text-lg font-bold mt-1">{totalUnits}</p>
+                                                        </div>
+                                                        <div className="rounded-xl bg-gray-50 p-3">
+                                                            <p className="text-[9px] font-black uppercase text-gray-400 tracking-widest">SKUs</p>
+                                                            <p className="text-lg font-bold mt-1">{locBatches.length}</p>
+                                                        </div>
+                                                        <div className="rounded-xl bg-gray-50 p-3">
+                                                            <p className="text-[9px] font-black uppercase text-gray-400 tracking-widest">Value</p>
+                                                            <p className="text-lg font-bold text-primary mt-1">${totalValue.toLocaleString()}</p>
+                                                        </div>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-2">Contact</p>
+                                                        <p className="text-sm font-medium text-gray-700">{viewingLocation.contact_phone || "—"}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-3">Stock on hand</p>
+                                                        <div className="max-h-56 overflow-y-auto space-y-2">
+                                                            {locBatches.length === 0 ? (
+                                                                <p className="text-sm text-gray-400 italic">No inventory at this location yet.</p>
+                                                            ) : (
+                                                                locBatches.map((b) => {
+                                                                    const variant = erp.variants.find((v) => v.id === b.product_variant_id);
+                                                                    const product = erp.products.find((p) => p.id === variant?.product_id);
+                                                                    return (
+                                                                        <div key={b.id} className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2.5 bg-white">
+                                                                            <div className="min-w-0">
+                                                                                <p className="text-sm font-bold text-gray-800 truncate">{product?.name || "Unknown"}</p>
+                                                                                <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                                                                                    {variant?.size || "—"} / {variant?.color || "—"} · {variant?.sku || "no sku"}
+                                                                                </p>
+                                                                            </div>
+                                                                            <div className="text-right shrink-0 pl-3">
+                                                                                <p className="text-sm font-bold">{b.quantity_remaining}</p>
+                                                                                <p className="text-[10px] text-gray-400">${Number(b.unit_cost).toFixed(2)}/u</p>
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                })
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <Button className="w-full rounded-xl" variant="outline" onClick={() => setViewingLocationId(null)}>
+                                                        Close
+                                                    </Button>
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
+                                </DialogContent>
+                            </Dialog>
                         </div>
                     )}
 
@@ -963,11 +1364,11 @@ const Admin = () => {
                                                     <DialogDescription className="text-blue-100 text-xs">Move inventory between warehouses and stores.</DialogDescription>
                                                 </DialogHeader>
                                             </div>
-                                            <form onSubmit={(e) => {
+                                            <form onSubmit={async (e) => {
                                                 e.preventDefault();
                                                 const fd = new FormData(e.currentTarget);
                                                 try {
-                                                    erp.transferStock({
+                                                    await erp.transferStock({
                                                         variantId: fd.get("variantId") as string,
                                                         fromLocationId: fd.get("from") as string,
                                                         toLocationId: fd.get("to") as string,
@@ -1134,15 +1535,21 @@ const Admin = () => {
                                                         <Input name="quantity" type="number" required placeholder="0" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-4 focus:ring-2 focus:ring-primary/20 transition-all" />
                                                     </div>
                                                     <div className="space-y-2">
-                                                        <Label className="text-[10px] uppercase font-bold text-gray-400 px-1">Unit Cost ($)</Label>
+                                                        <Label className="text-[10px] uppercase font-bold text-gray-400 px-1">Unit Cost — what you paid ($)</Label>
                                                         <Input name="cost" type="number" step="0.01" required placeholder="0.00" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-4 focus:ring-2 focus:ring-primary/20 transition-all" />
                                                     </div>
                                                 </div>
-                                                <div className="space-y-2">
-                                                    <Label className="text-[10px] uppercase font-bold text-gray-400 px-1">New Selling Price ($)</Label>
-                                                    <Input name="sellingPrice" type="number" step="0.01" required placeholder="0.00" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-4 focus:ring-2 focus:ring-primary/20 transition-all font-bold text-primary" />
-                                                    <p className="text-[10px] text-gray-400 italic">This will update the customer price for all units of this product.</p>
-                                                </div>
+                                                {selectedInventoryProduct && (
+                                                    <div className="rounded-xl bg-primary/5 border border-primary/10 px-4 py-3">
+                                                        <p className="text-[10px] uppercase font-bold text-primary/70 tracking-widest">Current retail price (from Catalog)</p>
+                                                        <p className="text-lg font-bold text-gray-900 mt-1">
+                                                            ${Number(erp.products.find(p => p.id === selectedInventoryProduct)?.selling_price || 0).toLocaleString()}
+                                                        </p>
+                                                        <p className="text-[10px] text-gray-400 mt-1 italic">
+                                                            To change what customers pay, edit the product in Catalog — not here.
+                                                        </p>
+                                                    </div>
+                                                )}
                                                 <Button type="submit" className="w-full h-12 rounded-xl bg-primary text-white font-bold shadow-lg shadow-primary/20">Record Inbound Batch</Button>
                                             </form>
                                         </DialogContent>
@@ -1157,7 +1564,13 @@ const Admin = () => {
                                 </Card>
                                 <Card className="border-none shadow-sm rounded-2xl bg-white p-6">
                                     <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Low Stock SKUs</p>
-                                    <p className="text-2xl font-bold text-rose-500 mt-2">{erp.products.filter(p => erp.batches.filter(b => b.product_variant_id === p.id).reduce((s, b) => s + b.quantity_remaining, 0) < 5).length}</p>
+                                    <p className="text-2xl font-bold text-rose-500 mt-2">{erp.products.filter(p => {
+                                        const variantIds = erp.variants.filter(v => v.product_id === p.id).map(v => v.id);
+                                        const stock = erp.batches
+                                            .filter(b => variantIds.includes(b.product_variant_id))
+                                            .reduce((s, b) => s + Number(b.quantity_remaining), 0);
+                                        return stock > 0 && stock < 5;
+                                    }).length}</p>
                                 </Card>
                                 <Card className="border-none shadow-sm rounded-2xl bg-white p-6 md:col-span-2">
                                     <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Global Asset Value</p>
@@ -1212,7 +1625,7 @@ const Admin = () => {
                                                         </span>
                                                     </TableCell>
                                                     <TableCell className="text-right font-bold text-gray-900 text-sm">
-                                                        ${(b.quantity_remaining * b.unit_cost).toLocaleString()}
+                                                        ${(Number(b.quantity_remaining) * Number(b.unit_cost)).toLocaleString()}
                                                     </TableCell>
                                                     <TableCell className="text-right">
                                                         {(b as any).status === 'void' ? (
@@ -1222,11 +1635,15 @@ const Admin = () => {
                                                                 variant="ghost"
                                                                 size="sm"
                                                                 className="h-8 w-8 p-0 text-gray-300 hover:text-rose-500 hover:bg-rose-50"
-                                                                onClick={() => {
+                                                                onClick={async () => {
                                                                     const reason = prompt("Reason for voiding this inventory record?");
                                                                     if (reason) {
-                                                                        erp.voidBatch(b.id, reason);
-                                                                        toast.success("Batch successfully voided");
+                                                                        try {
+                                                                            await erp.voidBatch(b.id, reason);
+                                                                            toast.success("Batch successfully voided");
+                                                                        } catch (err: any) {
+                                                                            toast.error(err.message || "Failed to void batch");
+                                                                        }
                                                                     }
                                                                 }}
                                                             >
@@ -1335,7 +1752,12 @@ const Admin = () => {
                                 </div>
                             </div>
 
-                            <Card className="border-none shadow-sm rounded-2xl overflow-hidden bg-white px-6 py-2">
+                            <Card className="border-none shadow-sm rounded-2xl overflow-hidden bg-white px-6 py-4 space-y-4">
+                                <ListFilterBar
+                                    options={orderFilterOptions}
+                                    value={orderFilter}
+                                    onChange={setOrderFilter}
+                                />
                                 <Table>
                                     <TableHeader>
                                         <TableRow className="border-gray-50 border-none">
@@ -1347,7 +1769,7 @@ const Admin = () => {
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {erp.orders.slice().reverse().map((o) => {
+                                        {filteredOrders.map((o) => {
                                             const invoice = erp.invoices.find(inv => inv.order_id === o.id);
                                             return (
                                                 <TableRow key={o.id} className="border-gray-50 h-16">
@@ -1381,8 +1803,8 @@ const Admin = () => {
                                                 </TableRow>
                                             );
                                         })}
-                                        {erp.orders.length === 0 && (
-                                            <TableRow><TableCell colSpan={5} className="text-center py-10 text-gray-400">No sales recorded yet</TableCell></TableRow>
+                                        {filteredOrders.length === 0 && (
+                                            <TableRow><TableCell colSpan={5} className="text-center py-10 text-gray-400">No orders match this filter</TableCell></TableRow>
                                         )}
                                     </TableBody>
                                 </Table>
@@ -1406,9 +1828,17 @@ const Admin = () => {
                                         <h2 className="text-lg font-bold">Categories</h2>
                                         <form className="flex gap-2" onSubmit={async (e) => {
                                             e.preventDefault();
-                                            const fd = new FormData(e.currentTarget);
+                                            const form = e.currentTarget;
+                                            const fd = new FormData(form);
                                             const val = fd.get("catName") as string;
-                                            if (val) { await erp.addCategory({ id: crypto.randomUUID(), name: val }); e.currentTarget.reset(); toast.success(`Category "${val}" added`); }
+                                            if (!val) return;
+                                            try {
+                                                await erp.addCategory({ id: crypto.randomUUID(), name: val });
+                                                form.reset();
+                                                toast.success(`Category "${val}" added`);
+                                            } catch (err: any) {
+                                                toast.error(err.message || "Failed to add category");
+                                            }
                                         }}>
                                             <Input name="catName" placeholder="New Category" className="h-9 w-40 text-sm" required />
                                             <Button type="submit" size="sm" className="bg-primary text-white h-9 shadow-sm">Add</Button>
@@ -1419,8 +1849,12 @@ const Admin = () => {
                                             <div key={c.id} className="flex items-center justify-between bg-gray-50 px-4 py-3 rounded-xl border border-gray-100">
                                                 <span className="font-bold text-gray-700 text-sm">{c.name}</span>
                                                 <Button size="sm" variant="ghost" className="text-rose-500 hover:bg-rose-50 h-8 w-8 p-0" onClick={async () => {
-                                                    await erp.deleteCategory(c.id);
-                                                    toast.success("Category deleted");
+                                                    try {
+                                                        await erp.deleteCategory(c.id);
+                                                        toast.success("Category deleted");
+                                                    } catch (err: any) {
+                                                        toast.error(err.message || "Failed to delete category");
+                                                    }
                                                 }}>
                                                     <XCircle size={16} />
                                                 </Button>
@@ -1434,9 +1868,17 @@ const Admin = () => {
                                         <h2 className="text-lg font-bold">Brands</h2>
                                         <form className="flex gap-2" onSubmit={async (e) => {
                                             e.preventDefault();
-                                            const fd = new FormData(e.currentTarget);
+                                            const form = e.currentTarget;
+                                            const fd = new FormData(form);
                                             const val = fd.get("brandName") as string;
-                                            if (val) { await erp.addBrand({ id: crypto.randomUUID(), name: val }); e.currentTarget.reset(); toast.success(`Brand "${val}" added`); }
+                                            if (!val) return;
+                                            try {
+                                                await erp.addBrand({ id: crypto.randomUUID(), name: val });
+                                                form.reset();
+                                                toast.success(`Brand "${val}" added`);
+                                            } catch (err: any) {
+                                                toast.error(err.message || "Failed to add brand");
+                                            }
                                         }}>
                                             <Input name="brandName" placeholder="New Brand" className="h-9 w-40 text-sm" required />
                                             <Button type="submit" size="sm" className="bg-primary text-white h-9 shadow-sm">Add</Button>
@@ -1447,8 +1889,12 @@ const Admin = () => {
                                             <div key={b.id} className="flex items-center justify-between bg-gray-50 px-4 py-3 rounded-xl border border-gray-100">
                                                 <span className="font-bold text-gray-700 text-sm">{b.name}</span>
                                                 <Button size="sm" variant="ghost" className="text-rose-500 hover:bg-rose-50 h-8 w-8 p-0" onClick={async () => {
-                                                    await erp.deleteBrand(b.id);
-                                                    toast.success("Brand deleted");
+                                                    try {
+                                                        await erp.deleteBrand(b.id);
+                                                        toast.success("Brand deleted");
+                                                    } catch (err: any) {
+                                                        toast.error(err.message || "Failed to delete brand");
+                                                    }
                                                 }}>
                                                     <XCircle size={16} />
                                                 </Button>
@@ -1463,12 +1909,29 @@ const Admin = () => {
                     {/* RESERVATIONS VIEW */}
                     {activeView === "reservations" && (
                         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-4 flex-wrap">
                                 <div>
                                     <h1 className="text-2xl font-bold text-gray-900">Guest Reservations</h1>
-                                    <p className="text-gray-500 text-sm mt-1">Review fitting requests and assign to boutique staff.</p>
+                                    <p className="text-gray-500 text-sm mt-1">
+                                        Record deposits, attach transfer proof, then collect the remaining balance to close the sale.
+                                    </p>
+                                </div>
+                                <div className="relative w-full max-w-xs">
+                                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300" />
+                                    <input
+                                        value={reservationSearch}
+                                        onChange={(e) => setReservationSearch(e.target.value)}
+                                        placeholder="Search name or phone…"
+                                        className="w-full h-10 pl-9 pr-3 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:border-primary"
+                                    />
                                 </div>
                             </div>
+
+                            <ListFilterBar
+                                options={reservationFilterOptions}
+                                value={reservationFilter}
+                                onChange={setReservationFilter}
+                            />
 
                             <Card className="border-none shadow-sm rounded-2xl overflow-hidden bg-white px-6 py-2">
                                 <Table>
@@ -1477,15 +1940,33 @@ const Admin = () => {
                                             <TableHead className="text-[10px] uppercase text-gray-400">Client</TableHead>
                                             <TableHead className="text-[10px] uppercase text-gray-400">Fitting Choice</TableHead>
                                             <TableHead className="text-[10px] uppercase text-gray-400">Status</TableHead>
-                                            <TableHead className="text-[10px] uppercase text-gray-400 text-right">Prepayment</TableHead>
+                                            <TableHead className="text-[10px] uppercase text-gray-400 text-right">Price / Paid / Due</TableHead>
                                             <TableHead className="text-[10px] uppercase text-gray-400 text-right">Actions</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {erp.reservations.slice().reverse().map((res) => {
-                                            const variant = erp.variants.find(v => v.id === res.product_variant_id);
+                                        {filteredReservations.map((res) => {
+                                            const variant = erp.variants.find(v => v.id === res.product_variant_id)
+                                                || (res as any).variant;
                                             const product = erp.products.find(p => p.id === variant?.product_id)
-                                                || products.find(p => p.id === res.product_variant_id);
+                                                || (res as any).variant?.product;
+                                            const price = reservationPrice(variant, product);
+                                            const paid = Number(res.prepayment_amount || 0);
+                                            const due = Math.max(0, price - paid);
+                                            const isOpen = ['pending', 'confirmed_prepaid', 'confirmed_paid_fully', 'confirmed_no_prepayment', 'reserved'].includes(res.status);
+                                            const openPayment = (mode: PaymentDialogMode) => {
+                                                setPayTarget({
+                                                    id: res.id,
+                                                    customerName: res.customer_name,
+                                                    productName: product?.name || "Unknown product",
+                                                    variantLabel: variant ? `${variant.size} / ${variant.color}` : undefined,
+                                                    sellingPrice: price,
+                                                    alreadyPaid: paid,
+                                                    existingProof: res.payment_proof,
+                                                });
+                                                setPayDialogMode(mode);
+                                                setPayDialogOpen(true);
+                                            };
                                             return (
                                                 <TableRow key={res.id} className="border-gray-50 h-20">
                                                     <TableCell>
@@ -1500,45 +1981,72 @@ const Admin = () => {
                                                     <TableCell>
                                                         <Badge className={`uppercase text-[9px] font-bold border-none px-2.5 py-1 ${res.status === 'pending' ? 'bg-amber-50 text-amber-600' :
                                                             res.status === 'confirmed_prepaid' ? 'bg-emerald-50 text-emerald-600' :
+                                                                res.status === 'confirmed_paid_fully' ? 'bg-teal-50 text-teal-700' :
                                                                 res.status === 'confirmed_no_prepayment' ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-500'
                                                             }`}>
-                                                            {res.status.replace('_', ' ')}
+                                                            {res.status.replaceAll('_', ' ')}
                                                         </Badge>
                                                     </TableCell>
-                                                    <TableCell className="text-right font-mono text-xs font-bold text-gray-700">
-                                                        {res.prepayment_amount ? `$${Number(res.prepayment_amount).toFixed(2)}` : '—'}
+                                                    <TableCell className="text-right font-mono text-xs text-gray-700">
+                                                        <p className="font-bold">${price.toFixed(2)}</p>
+                                                        <p className="text-[10px] text-emerald-600 font-semibold">Paid ${paid.toFixed(2)}</p>
+                                                        <p className={`text-[10px] font-bold ${due > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+                                                            Due ${due.toFixed(2)}
+                                                        </p>
+                                                        {res.payment_proof && (
+                                                            <a href={mediaUrl(res.payment_proof)} target="_blank" rel="noreferrer" className="block text-[9px] text-blue-500 underline mt-1">
+                                                                Proof
+                                                            </a>
+                                                        )}
                                                     </TableCell>
                                                     <TableCell className="text-right">
-                                                        <div className="flex justify-end gap-2">
-                                                            {['pending', 'confirmed_prepaid', 'confirmed_no_prepayment', 'reserved'].includes(res.status) ? (
+                                                        <div className="flex justify-end gap-2 flex-wrap">
+                                                            {isOpen ? (
                                                                 <>
+                                                                    {due > 0 && (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="outline"
+                                                                            className="h-8 text-[10px] uppercase font-black tracking-widest px-3 border-emerald-200 text-emerald-600 hover:bg-emerald-50"
+                                                                            onClick={() => openPayment("partial")}
+                                                                        >
+                                                                            Record Payment
+                                                                        </Button>
+                                                                    )}
                                                                     <Button
                                                                         size="sm"
                                                                         variant="outline"
-                                                                        className="h-8 text-[10px] uppercase font-black tracking-widest px-3 border-emerald-200 text-emerald-600 hover:bg-emerald-50"
-                                                                        onClick={() => {
-                                                                            const amt = prompt("Enter prepayment amount received:");
-                                                                            if (amt) erp.recordPrepayment(res.id, Number(amt), "Cash/Transfer");
-                                                                        }}
+                                                                        className="h-8 text-[10px] uppercase font-black tracking-widest px-3 border-teal-200 text-teal-700 hover:bg-teal-50"
+                                                                        onClick={() => openPayment("settle")}
                                                                     >
-                                                                        Record Payment
+                                                                        {due > 0 ? `Pay Remaining ($${due.toFixed(0)})` : "Close Sale"}
                                                                     </Button>
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="outline"
-                                                                        className="h-8 text-[10px] uppercase font-black tracking-widest px-3 border-blue-200 text-blue-600 hover:bg-blue-50"
-                                                                        onClick={async () => {
-                                                                            if (confirm("Finalize this fitting into a Sale? This will record revenue and deduct stock.")) {
-                                                                                await erp.updateReservationStatus(res.id, 'completed');
-                                                                                toast.success("Reservation finalized into a Sale");
-                                                                            }
-                                                                        }}
-                                                                    >
-                                                                        Finalize Sale
-                                                                    </Button>
+                                                                    {due > 0 && (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="outline"
+                                                                            className="h-8 text-[10px] uppercase font-black tracking-widest px-3 border-blue-200 text-blue-600 hover:bg-blue-50"
+                                                                            onClick={async () => {
+                                                                                if (confirm(`Finalize with $${due.toFixed(2)} still unpaid? Creates a partial/unpaid invoice.`)) {
+                                                                                    try {
+                                                                                        await erp.updateReservationStatus(res.id, 'completed');
+                                                                                        toast.success("Sale finalized — balance remains on invoice");
+                                                                                    } catch (err: any) {
+                                                                                        toast.error(err.message || "Failed to finalize reservation");
+                                                                                    }
+                                                                                }
+                                                                            }}
+                                                                        >
+                                                                            Finalize Unpaid
+                                                                        </Button>
+                                                                    )}
                                                                     <Button size="sm" variant="ghost" className="h-8 w-8 p-0 hover:bg-rose-50 hover:text-rose-500" onClick={async () => {
-                                                                        await erp.updateReservationStatus(res.id, 'cancelled');
-                                                                        toast.success("Reservation cancelled and stock released");
+                                                                        try {
+                                                                            await erp.updateReservationStatus(res.id, 'cancelled');
+                                                                            toast.success("Reservation cancelled — stock released");
+                                                                        } catch (err: any) {
+                                                                            toast.error(err.message || "Failed to cancel reservation");
+                                                                        }
                                                                     }} title="Cancel Reservation"><XCircle size={14} /></Button>
                                                                 </>
                                                             ) : (
@@ -1549,33 +2057,146 @@ const Admin = () => {
                                                 </TableRow>
                                             );
                                         })}
-                                        {erp.reservations.length === 0 && (
-                                            <TableRow><TableCell colSpan={5} className="text-center py-20 text-gray-400 italic">No fitting reservations found</TableCell></TableRow>
+                                        {filteredReservations.length === 0 && (
+                                            <TableRow><TableCell colSpan={5} className="text-center py-20 text-gray-400 italic">No reservations match this filter</TableCell></TableRow>
                                         )}
                                     </TableBody>
                                 </Table>
                             </Card>
+
+                            <ReservationPaymentDialog
+                                open={payDialogOpen}
+                                onOpenChange={setPayDialogOpen}
+                                reservation={payTarget}
+                                mode={payDialogMode}
+                                onSubmit={async ({ amount, method, proof, finalize }) => {
+                                    if (amount > 0) {
+                                        await erp.recordPrepayment(payTarget!.id, amount, method, proof);
+                                    }
+                                    if (finalize) {
+                                        await erp.updateReservationStatus(payTarget!.id, "completed");
+                                        toast.success(
+                                            amount > 0
+                                                ? `Collected $${amount.toFixed(2)} — sale closed`
+                                                : "Sale finalized"
+                                        );
+                                    } else {
+                                        toast.success(`Payment of $${amount.toFixed(2)} recorded`);
+                                    }
+                                    await erp.fetchERPState();
+                                }}
+                            />
                         </div>
                     )}
 
                     {/* OPERATIONS VIEW (TASKS) */}
                     {activeView === "tasks" && (
                         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-4 flex-wrap">
                                 <div>
                                     <h1 className="text-2xl font-bold text-gray-900">Operations & Workflow</h1>
-                                    <p className="text-gray-500 text-sm mt-1">Monitor staff productivity and task completion status.</p>
+                                    <p className="text-gray-500 text-sm mt-1">
+                                        Assign floor work to staff — fittings, restocks, transfers — and track progress. Staff see assigned tasks in their workspace.
+                                    </p>
                                 </div>
+                                <Dialog open={assignTaskOpen} onOpenChange={setAssignTaskOpen}>
+                                    <DialogTrigger asChild>
+                                        <Button className="rounded-xl bg-[#111214] text-white shadow-lg shadow-black/10">
+                                            <Plus size={16} className="mr-2" /> Assign Task
+                                        </Button>
+                                    </DialogTrigger>
+                                    <DialogContent className="rounded-2xl border-none shadow-2xl max-w-md p-0 overflow-hidden">
+                                        <div className="bg-[#111214] p-6 text-white">
+                                            <DialogHeader>
+                                                <DialogTitle className="text-xl font-bold">Assign Staff Task</DialogTitle>
+                                                <DialogDescription className="text-white/40 text-xs">Creates a todo that appears on the employee portal.</DialogDescription>
+                                            </DialogHeader>
+                                        </div>
+                                        <form
+                                            className="p-6 space-y-4"
+                                            onSubmit={async (e) => {
+                                                e.preventDefault();
+                                                const form = e.currentTarget;
+                                                const fd = new FormData(form);
+                                                const employeeId = fd.get("employee_id") as string;
+                                                if (!employeeId) {
+                                                    toast.error("Select a staff member");
+                                                    return;
+                                                }
+                                                try {
+                                                    await erp.addTask({
+                                                        employee_id: employeeId,
+                                                        title: fd.get("title") as string,
+                                                        description: fd.get("description") as string,
+                                                        priority: fd.get("priority") as any,
+                                                        status: "todo",
+                                                        due_date: fd.get("due_date")
+                                                            ? new Date(fd.get("due_date") as string).toISOString()
+                                                            : null,
+                                                    });
+                                                    form.reset();
+                                                    setAssignTaskOpen(false);
+                                                    toast.success("Task assigned");
+                                                } catch {
+                                                    toast.error("Failed to assign task");
+                                                }
+                                            }}
+                                        >
+                                            <div className="space-y-2">
+                                                <Label className="text-[10px] uppercase font-bold text-gray-400">Staff</Label>
+                                                <select name="employee_id" required className="w-full h-11 rounded-xl border border-gray-100 bg-gray-50 px-3 text-sm font-bold">
+                                                    <option value="">Select employee…</option>
+                                                    {erp.employees.filter((e) => e.status === "active").map((e) => (
+                                                        <option key={e.id} value={e.id}>{e.name} · {e.role}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-[10px] uppercase font-bold text-gray-400">Title</Label>
+                                                <Input name="title" required placeholder="e.g. Prep fitting for Sabrina" className="h-11 rounded-xl bg-gray-50 border-gray-100" />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-[10px] uppercase font-bold text-gray-400">Details</Label>
+                                                <Textarea name="description" placeholder="What needs to be done…" className="rounded-xl bg-gray-50 border-gray-100 min-h-[80px]" />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <div className="space-y-2">
+                                                    <Label className="text-[10px] uppercase font-bold text-gray-400">Priority</Label>
+                                                    <select name="priority" className="w-full h-11 rounded-xl border border-gray-100 bg-gray-50 px-3 text-sm font-bold">
+                                                        <option value="low">Low</option>
+                                                        <option value="medium">Medium</option>
+                                                        <option value="high">High</option>
+                                                    </select>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <Label className="text-[10px] uppercase font-bold text-gray-400">Due date</Label>
+                                                    <Input name="due_date" type="date" className="h-11 rounded-xl bg-gray-50 border-gray-100" />
+                                                </div>
+                                            </div>
+                                            <Button type="submit" className="w-full h-11 rounded-xl bg-primary text-white">Assign</Button>
+                                        </form>
+                                    </DialogContent>
+                                </Dialog>
                             </div>
 
+                            {erp.tasks.length === 0 && (
+                                <Card className="border-none shadow-sm rounded-2xl bg-white p-10 text-center">
+                                    <Briefcase className="mx-auto mb-3 text-gray-300" size={32} />
+                                    <p className="font-bold text-gray-800">No operations tasks yet</p>
+                                    <p className="text-sm text-gray-500 mt-1 max-w-md mx-auto">
+                                        Use Assign Task to push work to stylists and warehouse staff. They update status from Staff Workspace; you can also advance columns here.
+                                    </p>
+                                </Card>
+                            )}
+
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                {['todo', 'in_progress', 'done'].map((status) => (
+                                {(['todo', 'in_progress', 'done'] as const).map((status) => (
                                     <div key={status} className="space-y-4">
                                         <div className="flex items-center justify-between px-2">
                                             <h3 className="text-[10px] font-black uppercase text-gray-400 tracking-widest">{status.replace('_', ' ')}</h3>
                                             <Badge variant="outline" className="text-[9px] font-bold text-gray-400">{erp.tasks.filter(t => t.status === status).length}</Badge>
                                         </div>
-                                        <div className="space-y-4">
+                                        <div className="space-y-4 min-h-[120px]">
                                             {erp.tasks.filter(t => t.status === status).map(task => {
                                                 const emp = erp.employees.find(e => e.id === task.employee_id);
                                                 return (
@@ -1588,9 +2209,29 @@ const Admin = () => {
                                                         </div>
                                                         <h4 className="text-sm font-bold text-gray-800 mb-1">{task.title}</h4>
                                                         <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed mb-4">{task.description}</p>
-                                                        <div className="flex items-center justify-between pt-4 border-t border-gray-50">
-                                                            <span className="text-[9px] font-bold text-gray-400 uppercase">{emp?.name}</span>
+                                                        <div className="flex items-center justify-between pt-3 border-t border-gray-50 mb-3">
+                                                            <span className="text-[9px] font-bold text-gray-400 uppercase">{emp?.name || "Unassigned"}</span>
                                                             <span className="text-[9px] font-bold text-gray-400">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'No date'}</span>
+                                                        </div>
+                                                        <div className="flex gap-2">
+                                                            {status === "todo" && (
+                                                                <Button size="sm" variant="outline" className="h-7 text-[10px] flex-1" onClick={async () => {
+                                                                    await erp.updateTaskStatus(task.id, "in_progress");
+                                                                    toast.success("Task started");
+                                                                }}>Start</Button>
+                                                            )}
+                                                            {status === "in_progress" && (
+                                                                <Button size="sm" className="h-7 text-[10px] flex-1 bg-emerald-600 text-white" onClick={async () => {
+                                                                    await erp.updateTaskStatus(task.id, "done");
+                                                                    toast.success("Task completed");
+                                                                }}>Complete</Button>
+                                                            )}
+                                                            {status === "done" && (
+                                                                <Button size="sm" variant="ghost" className="h-7 text-[10px] flex-1" onClick={async () => {
+                                                                    await erp.updateTaskStatus(task.id, "todo");
+                                                                    toast.success("Task reopened");
+                                                                }}>Reopen</Button>
+                                                            )}
                                                         </div>
                                                     </Card>
                                                 );
@@ -1656,21 +2297,25 @@ const Admin = () => {
                                                                 className="h-8 text-[10px] uppercase font-black px-3 border-indigo-200 text-indigo-600 hover:bg-indigo-50"
                                                                 onClick={async () => {
                                                                     if (confirm(`Promote ${u.name} to STAFF? This grants access to the Employee Portal.`)) {
-                                                                        await auth.updateUserRole(u.id, 'staff');
-                                                                        erp.addEmployee({
-                                                                            id: u.id,
-                                                                            name: u.name,
-                                                                            email: u.email,
-                                                                            phone: u.phone || "",
-                                                                            role: "Sales Stylist",
-                                                                            department: "sales",
-                                                                            salary: 0,
-                                                                            status: "active",
-                                                                            joined_date: new Date().toISOString(),
-                                                                            username: u.username || u.email,
-                                                                            password: "password123"
-                                                                        });
-                                                                        toast.success(`${u.name} promoted to Staff`);
+                                                                        try {
+                                                                            await auth.updateUserRole(u.id, 'staff');
+                                                                            await erp.addEmployee({
+                                                                                id: crypto.randomUUID(),
+                                                                                name: u.name,
+                                                                                email: u.email,
+                                                                                phone: u.phone || "",
+                                                                                role: "Sales Stylist",
+                                                                                department: "sales",
+                                                                                salary: 0,
+                                                                                status: "active",
+                                                                                joined_date: new Date().toISOString(),
+                                                                                username: u.username || u.email,
+                                                                                password: "password123"
+                                                                            });
+                                                                            toast.success(`${u.name} promoted to Staff`);
+                                                                        } catch (err: any) {
+                                                                            toast.error(err.message || "Failed to promote user");
+                                                                        }
                                                                     }
                                                                 }}
                                                             >
@@ -1681,10 +2326,14 @@ const Admin = () => {
                                                             size="sm"
                                                             variant="ghost"
                                                             className="h-8 w-8 p-0 text-gray-300 hover:text-rose-500 hover:bg-rose-50"
-                                                            onClick={() => {
+                                                            onClick={async () => {
                                                                 if (confirm("Permanently delete this user account?")) {
-                                                                    auth.deleteUser(u.id);
-                                                                    toast.success("User deleted");
+                                                                    try {
+                                                                        await auth.deleteUser(u.id);
+                                                                        toast.success("User deleted");
+                                                                    } catch (err: any) {
+                                                                        toast.error(err.message || "Failed to delete user");
+                                                                    }
                                                                 }
                                                             }}
                                                         >
@@ -1839,6 +2488,12 @@ const Admin = () => {
                                 ))}
                             </div>
 
+                            <ListFilterBar
+                                options={employeeFilterOptions}
+                                value={employeeFilter}
+                                onChange={setEmployeeFilter}
+                            />
+
                             <Card className="border-none shadow-sm rounded-2xl overflow-hidden p-6 bg-white">
                                 <Table>
                                     <TableHeader>
@@ -1851,7 +2506,7 @@ const Admin = () => {
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {erp.employees.map((emp) => (
+                                        {filteredEmployees.map((emp) => (
                                             <TableRow key={emp.id} className="border-gray-50 group h-16">
                                                 <TableCell>
                                                     <div className="flex items-center gap-3">
@@ -1867,8 +2522,10 @@ const Admin = () => {
                                                 <TableCell className="text-xs font-semibold text-gray-600 capitalize">
                                                     <div>
                                                         <p className="text-gray-900 font-bold">@{emp.username}</p>
-                                                        <p className="text-[9px] text-gray-400 font-medium">PWD: {emp.password}</p>
-                                                        <p className="text-[8px] text-primary/60 font-black mt-0.5 uppercase tracking-tighter">{emp.role}</p>
+                                                        <p className="text-[9px] text-gray-400 font-medium">
+                                                            {emp.username ? "Login ready" : "No username set"}
+                                                        </p>
+                                                        <p className="text-[8px] text-primary/60 font-black mt-0.5 uppercase tracking-tighter">{emp.role} · {emp.department}</p>
                                                     </div>
                                                 </TableCell>
                                                 <TableCell>
@@ -1933,10 +2590,14 @@ const Admin = () => {
                                                         <Button variant="ghost" size="sm" className="h-8 w-8 p-0 hover:bg-rose-50 hover:text-rose-500" onClick={() => erp.updateEmployee(emp.id, { status: emp.status === 'active' ? 'inactive' : 'active' })}>
                                                             {emp.status === 'active' ? <XCircle size={14} /> : <CheckCircle2 size={14} className="text-emerald-500" />}
                                                         </Button>
-                                                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-gray-400 hover:text-rose-500 hover:bg-rose-50" onClick={() => {
+                                                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-gray-400 hover:text-rose-500 hover:bg-rose-50" onClick={async () => {
                                                             if (confirm(`Remove ${emp.name} from records?`)) {
-                                                                erp.deleteEmployee(emp.id);
-                                                                toast.success("Employee removed");
+                                                                try {
+                                                                    await erp.deleteEmployee(emp.id);
+                                                                    toast.success("Employee removed");
+                                                                } catch (err: any) {
+                                                                    toast.error(err.message || "Failed to remove employee");
+                                                                }
                                                             }
                                                         }}>
                                                             <Trash2 size={14} />
@@ -1948,6 +2609,13 @@ const Admin = () => {
                                                 </TableCell>
                                             </TableRow>
                                         ))}
+                                        {filteredEmployees.length === 0 && (
+                                            <TableRow>
+                                                <TableCell colSpan={5} className="text-center py-12 text-gray-400 italic text-sm">
+                                                    No staff in this department
+                                                </TableCell>
+                                            </TableRow>
+                                        )}
                                     </TableBody>
                                 </Table>
                             </Card>
@@ -1976,30 +2644,53 @@ const Admin = () => {
                             </div>
 
                             {/* Dashboard Highlights */}
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
                                 <Card className="border-none shadow-sm rounded-3xl bg-white p-6 border border-gray-100">
-                                    <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest leading-none mb-3">Gross Sales</p>
+                                    <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest leading-none mb-3">Gross Sales (Revenue)</p>
                                     <p className="text-3xl font-black text-gray-900">${accrualRevenue.toLocaleString()}</p>
-                                    <p className="text-[10px] text-gray-400 font-bold mt-2 uppercase tracking-tight">Accrual Basis</p>
+                                    <p className="text-[11px] text-gray-500 mt-2 leading-snug">
+                                        Sales recorded when a fitting is finalized — not just when cash arrives.
+                                    </p>
                                 </Card>
                                 <Card className="border-none shadow-sm rounded-3xl bg-white p-6 border border-gray-100">
                                     <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest leading-none mb-3">Cash Collected</p>
                                     <p className="text-3xl font-black text-emerald-600">${cashRevenue.toLocaleString()}</p>
-                                    <p className="text-[10px] text-emerald-500 font-bold mt-2 uppercase tracking-tight">Liquidity</p>
+                                    <p className="text-[11px] text-emerald-700/70 mt-2 leading-snug">
+                                        Real money in the till or bank from prepays and payments.
+                                    </p>
                                 </Card>
                                 <Card className="border-none shadow-sm rounded-3xl bg-white p-6 border border-gray-100">
-                                    <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest leading-none mb-3">Recievables</p>
+                                    <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest leading-none mb-3">Receivables</p>
                                     <p className="text-3xl font-black text-amber-500">
-                                        ${erp.invoices.filter(i => i.status !== 'paid').reduce((sum, i) => sum + (i.total_amount - i.paid_amount), 0).toLocaleString()}
+                                        ${receivables.toLocaleString()}
                                     </p>
-                                    <p className="text-[10px] text-gray-400 font-bold mt-2 uppercase tracking-tight">Pending Payments</p>
+                                    <p className="text-[11px] text-gray-500 mt-2 leading-snug">
+                                        Still owed by customers on partial or unpaid invoices.
+                                    </p>
+                                </Card>
+                                <Card className="border-none shadow-sm rounded-3xl bg-white p-6 border border-gray-100">
+                                    <p className="text-[10px] uppercase font-bold text-gray-400 tracking-widest leading-none mb-3">COGS</p>
+                                    <p className="text-3xl font-black text-rose-500">${totalCOGS.toLocaleString()}</p>
+                                    <p className="text-[11px] text-gray-500 mt-2 leading-snug">
+                                        Cost of goods sold — what those sold pieces cost the boutique.
+                                    </p>
                                 </Card>
                                 <Card className="border-none shadow-sm rounded-3xl bg-primary/5 text-primary p-6 border border-primary/10">
-                                    <p className="text-[10px] uppercase font-bold text-primary/60 tracking-widest leading-none mb-3">Net Operating Profit</p>
-                                    <p className="text-3xl font-black">${erp.getNetProfit().toLocaleString()}</p>
-                                    <p className="text-[10px] text-primary/60 font-bold mt-2 uppercase tracking-tight italic">EBITDA Estimated</p>
+                                    <p className="text-[10px] uppercase font-bold text-primary/60 tracking-widest leading-none mb-3">Gross Profit</p>
+                                    <p className="text-3xl font-black">${grossProfit.toLocaleString()}</p>
+                                    <p className="text-[11px] text-primary/70 mt-2 leading-snug">
+                                        Revenue − COGS. Your {grossMargin.toFixed(0)}% margin before other expenses.
+                                    </p>
                                 </Card>
                             </div>
+
+                            <Card className="border-none shadow-sm rounded-3xl bg-white p-6 border border-gray-100">
+                                <p className="text-[10px] uppercase font-bold text-amber-600 tracking-widest mb-2">Customer Deposits</p>
+                                <p className="text-2xl font-black text-gray-900">${depositsHeld.toLocaleString()}</p>
+                                <p className="text-[11px] text-gray-500 mt-2 leading-snug max-w-2xl">
+                                    Prepayments held for open fittings. This is not revenue yet — it moves into Revenue when you finalize the sale.
+                                </p>
+                            </Card>
 
                             <Card className="border-none shadow-sm rounded-3xl overflow-hidden bg-white border border-gray-100">
                                 <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-gray-50/30">
@@ -2142,12 +2833,33 @@ const Admin = () => {
                     {/* AUDIT LOG VIEW */}
                     {activeView === "audit" && (
                         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                                 <div>
                                     <h1 className="text-2xl font-black text-gray-900 uppercase italic">System Audit Trail</h1>
-                                    <p className="text-gray-500 text-sm mt-1">Immutable record of all business and administrative activities.</p>
+                                    <p className="text-gray-500 text-sm mt-1">Record of catalog, stock, payments, staff, and taxonomy changes.</p>
                                 </div>
-                                <Button variant="outline" className="rounded-xl border-gray-100"><FileText className="mr-2 h-4 w-4" /> Download PDF Trail</Button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <select
+                                        value={auditInterval}
+                                        onChange={(e) => setAuditInterval(e.target.value as typeof auditInterval)}
+                                        className="h-10 rounded-xl border border-gray-100 bg-white px-3 text-xs font-bold text-gray-700"
+                                    >
+                                        <option value="day">Last 24 hours</option>
+                                        <option value="week">Last 7 days</option>
+                                        <option value="month">Last 30 days</option>
+                                        <option value="quarter">Last 90 days</option>
+                                        <option value="year">Last 12 months</option>
+                                        <option value="all">All time</option>
+                                    </select>
+                                    <Button
+                                        variant="outline"
+                                        className="rounded-xl border-gray-100"
+                                        onClick={downloadAuditCsv}
+                                        disabled={filteredAuditLogs.length === 0}
+                                    >
+                                        <FileText className="mr-2 h-4 w-4" /> Download CSV ({filteredAuditLogs.length})
+                                    </Button>
+                                </div>
                             </div>
 
                             <Card className="border-none shadow-sm rounded-3xl overflow-hidden bg-white">
@@ -2162,35 +2874,38 @@ const Admin = () => {
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {erp.logs?.map((log) => (
+                                        {filteredAuditLogs.map((log) => (
                                             <TableRow key={log.id} className="border-gray-50 h-16 hover:bg-gray-50/20">
                                                 <TableCell className="pl-8 text-[10px] font-mono text-gray-400">
                                                     {new Date(log.timestamp).toLocaleString()}
                                                 </TableCell>
                                                 <TableCell>
                                                     <div className="flex items-center gap-2">
-                                                        <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">A</div>
+                                                        <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">
+                                                            {(log.user || "A").charAt(0).toUpperCase()}
+                                                        </div>
                                                         <span className="text-xs font-bold text-gray-700">{log.user}</span>
                                                     </div>
                                                 </TableCell>
                                                 <TableCell>
                                                     <span className={`px-2 py-1 rounded text-[9px] font-black uppercase tracking-tighter ${log.action === 'SALE' ? 'bg-emerald-50 text-emerald-600' :
-                                                        log.action === 'VOID' ? 'bg-rose-50 text-rose-600' :
+                                                        log.action === 'VOID' || log.action === 'DELETE' ? 'bg-rose-50 text-rose-600' :
+                                                        log.action === 'CREATE' || log.action === 'PAYMENT' ? 'bg-blue-50 text-blue-600' :
                                                             'bg-gray-100 text-gray-500'
                                                         }`}>
                                                         {log.action}
                                                     </span>
                                                 </TableCell>
                                                 <TableCell className="text-[10px] font-bold text-gray-500">
-                                                    {log.entity} #{log.entity_id.slice(0, 8)}
+                                                    {log.entity} #{String(log.entity_id || "").slice(0, 8)}
                                                 </TableCell>
                                                 <TableCell className="text-xs text-gray-600 font-medium pr-8">
                                                     {log.details}
                                                 </TableCell>
                                             </TableRow>
                                         ))}
-                                        {erp.logs?.length === 0 && (
-                                            <TableRow><TableCell colSpan={5} className="text-center py-20 text-gray-400 italic font-medium">Clear audit trail. No logs generated.</TableCell></TableRow>
+                                        {filteredAuditLogs.length === 0 && (
+                                            <TableRow><TableCell colSpan={5} className="text-center py-20 text-gray-400 italic font-medium">No audit entries in this interval.</TableCell></TableRow>
                                         )}
                                     </TableBody>
                                 </Table>
@@ -2279,9 +2994,11 @@ const Admin = () => {
                                                         <img src={product.images?.[0] || "/placeholder.svg"} className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-500" />
                                                     </div>
                                                     <div className="flex-1 py-1">
-                                                        <span className="text-[9px] font-black uppercase tracking-[0.2em] text-primary mb-1 block">{product.category_id}</span>
+                                                        <span className="text-[9px] font-black uppercase tracking-[0.2em] text-primary mb-1 block">
+                                                            {erp.categories.find(c => c.id === product.category_id)?.name || product.category_id}
+                                                        </span>
                                                         <h3 className="font-bold text-gray-900 leading-tight mb-1">{product.name}</h3>
-                                                        <p className="text-xs text-gray-400 font-medium mb-3">Price: <span className="text-gray-900 font-bold">${product.selling_price}</span></p>
+                                                        <p className="text-xs text-gray-400 font-medium mb-3">Price: <span className="text-gray-900 font-bold">${Number(product.selling_price).toLocaleString()}</span></p>
 
                                                         <div className="flex items-center gap-2">
                                                             <div className={`h-1.5 w-1.5 rounded-full ${totalStock > 0 ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : 'bg-rose-500'}`} />
@@ -2308,7 +3025,7 @@ const Admin = () => {
                                                 <div key={o.id} className="flex flex-col gap-1 p-3 rounded-2xl bg-white/5 border border-white/5">
                                                     <div className="flex justify-between items-center">
                                                         <span className="text-[10px] font-bold text-white/40">OD-{o.id.slice(0, 6)}</span>
-                                                        <span className="text-[10px] font-black text-primary">${o.total_amount}</span>
+                                                        <span className="text-[10px] font-black text-primary">${Number(o.total_amount).toLocaleString()}</span>
                                                     </div>
                                                     <p className="text-[10px] font-bold text-white/80">{o.customer_id}</p>
                                                 </div>
@@ -2334,28 +3051,6 @@ const Admin = () => {
                         </div>
                     )}
 
-                    {/* SETTINGS VIEW */}
-                    {activeView === "settings" && (
-                        <div className="h-[70vh] flex flex-col items-center justify-center text-center animate-in fade-in zoom-in-95">
-                            <div className="p-8 bg-white rounded-[40px] shadow-2xl shadow-primary/5 max-w-lg">
-                                <div className="h-20 w-20 bg-primary/10 rounded-3xl flex items-center justify-center text-primary mb-8 mx-auto rotate-3">
-                                    <Settings size={40} className="animate-spin-slow" />
-                                </div>
-                                <h2 className="text-2xl font-black text-gray-900 uppercase tracking-tighter italic">Closet Core</h2>
-                                <p className="text-sm text-gray-500 mt-4 leading-relaxed font-medium">Your boutique ERP core is fully operational and syncing in real-time. System settings and workstation configurations are restricted during active fiscal periods.</p>
-                                <div className="mt-10 grid grid-cols-2 gap-4">
-                                    <div className="p-4 rounded-3xl bg-gray-50 border border-gray-100">
-                                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">Last Sync</p>
-                                        <p className="text-xs font-bold text-gray-700">12 SEC AGO</p>
-                                    </div>
-                                    <div className="p-4 rounded-3xl bg-gray-50 border border-gray-100">
-                                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">Server Latency</p>
-                                        <p className="text-xs font-bold text-emerald-500">OPTIMAL (1ms)</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    )}
                 </main>
             </div>
         </div>

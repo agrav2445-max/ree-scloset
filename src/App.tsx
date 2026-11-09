@@ -18,6 +18,7 @@ import NotFound from "./pages/NotFound";
 import { useEffect } from "react";
 import { useERPStore } from "./hooks/use-erp-store";
 import { useAuthStore } from "./hooks/use-auth-store";
+import { isTokenExpired } from "./lib/auth-token";
 
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
@@ -25,12 +26,41 @@ const queryClient = new QueryClient();
 
 const App = () => {
   const fetchERPState = useERPStore(state => state.fetchERPState);
-  const fetchUsers = useAuthStore(state => state.fetchUsers);
 
   useEffect(() => {
-    fetchERPState();
-    fetchUsers();
-  }, [fetchERPState, fetchUsers]);
+    let cancelled = false;
+
+    const sync = () => {
+      if (cancelled) return;
+      const customerToken = localStorage.getItem("chic-closet-token");
+      if (isTokenExpired(customerToken)) {
+        useAuthStore.getState().clearExpiredSession();
+      }
+      const staffToken = useERPStore.getState().token;
+      if (staffToken && isTokenExpired(staffToken)) {
+        useERPStore.getState().logout();
+      }
+      fetchERPState();
+    };
+
+    const unsubErp = useERPStore.persist.onFinishHydration(() => sync());
+    const unsubAuth = useAuthStore.persist.onFinishHydration(() => {
+      if (cancelled) return;
+      useAuthStore.getState().clearExpiredSession();
+    });
+    if (useERPStore.persist.hasHydrated()) {
+      sync();
+    }
+    if (useAuthStore.persist.hasHydrated()) {
+      useAuthStore.getState().clearExpiredSession();
+    }
+
+    return () => {
+      cancelled = true;
+      unsubErp?.();
+      unsubAuth?.();
+    };
+  }, [fetchERPState]);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -158,7 +158,7 @@ const Auth = () => {
                                 <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1.5 group-focus-within:text-primary transition-colors">Email Address</label>
                                 <input
                                     name="email" type="email" value={form.email} onChange={handleChange}
-                                    placeholder="you@example.com" autoComplete="email"
+                                    placeholder="you@example.com" autoComplete="email" required
                                     className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-300 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all"
                                 />
                             </div>
@@ -180,7 +180,7 @@ const Auth = () => {
                                     <input
                                         name="password" type={showPassword ? "text" : "password"}
                                         value={form.password} onChange={handleChange}
-                                        placeholder="••••••••" autoComplete={mode === "login" ? "current-password" : "new-password"}
+                                        placeholder="••••••••" required autoComplete={mode === "login" ? "current-password" : "new-password"}
                                         className="w-full h-12 px-4 pr-12 rounded-xl border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-300 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all"
                                     />
                                     <button type="button" onClick={() => setShowPassword(!showPassword)}

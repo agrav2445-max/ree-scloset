@@ -184,6 +184,7 @@ export interface Reservation {
     assigned_employee_id?: string;
     prepayment_amount?: number;
     notes?: string;
+    payment_proof?: string;
     reserved_batches?: { batch_id: string, quantity: number }[];
 }
 

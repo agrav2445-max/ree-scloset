@@ -14,6 +14,8 @@ import {
     Clock, CheckCircle2, XCircle, AlertCircle, Star, ArrowRight
 } from "lucide-react";
 import { toast } from "sonner";
+import { mediaUrl } from "@/lib/media";
+import { formatSessionTime } from "@/lib/auth-token";
 
 type Tab = "reservations" | "profile";
 
@@ -29,7 +31,7 @@ const statusConfig: Record<string, { label: string; bg: string; text: string; ic
 
 const Account = () => {
     const navigate = useNavigate();
-    const { currentUser, logout, updateProfile } = useAuthStore();
+    const { currentUser, logout, updateProfile, lastLoginAt, sessionExpiresAt } = useAuthStore();
     const erp = useERPStore();
     const { clearStore, reservations: localReservations } = useStore();
     const [activeTab, setActiveTab] = useState<Tab>("reservations");
@@ -214,7 +216,7 @@ const Account = () => {
                                                 {/* Product image */}
                                                 <div className="h-20 w-20 rounded-2xl overflow-hidden bg-gray-50 border border-gray-100 flex-shrink-0">
                                                     <img
-                                                        src={product?.images?.[0] || "/placeholder.svg"}
+                                                        src={mediaUrl(product?.images?.[0] || "/placeholder.svg")}
                                                         className="h-full w-full object-cover"
                                                         alt={product?.name || "Product"}
                                                     />
@@ -224,7 +226,9 @@ const Account = () => {
                                                 <div className="flex-1 min-w-0">
                                                     <p className="font-bold text-gray-900 text-base truncate">{product?.name || "Boutique Item"}</p>
                                                     {variant && (
-                                                        <p className="text-gray-400 text-xs mt-0.5">Size: {variant.size} · SKU: {variant.sku}</p>
+                                                        <p className="text-gray-400 text-xs mt-0.5">
+                                                            {variant.size} / {variant.color} · SKU: {variant.sku}
+                                                        </p>
                                                     )}
                                                     {res.notes && (
                                                         <p className="text-gray-400 text-xs mt-1 italic truncate">{res.notes}</p>
@@ -317,6 +321,18 @@ const Account = () => {
                                         <label className="block text-[10px] uppercase font-black tracking-widest text-gray-400 mb-1.5">Member Since</label>
                                         <p className="text-sm text-gray-700 font-medium h-11 flex items-center px-4 rounded-xl bg-gray-50">
                                             {new Date(currentUser.created_at).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" })}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] uppercase font-black tracking-widest text-gray-400 mb-1.5">Last signed in</label>
+                                        <p className="text-sm text-gray-700 font-medium h-11 flex items-center px-4 rounded-xl bg-gray-50">
+                                            {formatSessionTime(lastLoginAt)}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] uppercase font-black tracking-widest text-gray-400 mb-1.5">Session valid until</label>
+                                        <p className="text-sm text-gray-700 font-medium h-11 flex items-center px-4 rounded-xl bg-gray-50">
+                                            {formatSessionTime(sessionExpiresAt)}
                                         </p>
                                     </div>
                                 </div>

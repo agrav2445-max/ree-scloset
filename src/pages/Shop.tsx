@@ -2,7 +2,6 @@
 import { useState, useMemo, useEffect } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import { products, Product } from "@/data/products";
 import { useStore } from "@/hooks/use-store";
 import { Search, Filter, SlidersHorizontal, Grid2X2, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +18,7 @@ import { toast } from "sonner";
 import { Heart, Eye } from "lucide-react";
 
 import { useERPStore } from "@/hooks/use-erp-store";
+import { mediaUrls } from "@/lib/media";
 
 const Shop = () => {
     const erp = useERPStore();
@@ -29,19 +29,21 @@ const Shop = () => {
     const { toggleFavorite, isFavorite } = useStore();
 
     const collection = useMemo(() => {
-        const erpMapped = erp.products.map(p => ({
-            id: p.id,
-            name: p.name,
-            price: p.selling_price,
-            image: p.images?.[0] || "/placeholder.svg",
-            images: p.images || ["/placeholder.svg"],
-            category: p.category_id,
-            description: p.description,
-            featured: false,
-            sizes: p.sizes,
-            colors: p.colors
-        }));
-        return [...products, ...erpMapped];
+        return erp.products.map(p => {
+            const imgs = mediaUrls(p.images);
+            return {
+                id: p.id,
+                name: p.name,
+                price: p.selling_price,
+                image: imgs[0],
+                images: imgs,
+                category: p.category_id,
+                description: p.description,
+                featured: false,
+                sizes: p.sizes,
+                colors: p.colors
+            };
+        });
     }, [erp.products]);
 
     const categories = useMemo(() => {

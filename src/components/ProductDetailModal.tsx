@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
     Dialog,
     DialogContent,
@@ -15,6 +15,7 @@ import { useERPStore } from "@/hooks/use-erp-store";
 import { useAuthStore } from "@/hooks/use-auth-store";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import { mediaUrl, mediaUrls } from "@/lib/media";
 
 interface ProductDetailModalProps {
     product: Product | null;
@@ -26,28 +27,63 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
     const erp = useERPStore();
     const auth = useAuthStore();
     const currentUser = auth.currentUser;
-    const firstVariant = erp.variants.find(v => v.product_id === product?.id);
-    const [selectedVariantId, setSelectedVariantId] = useState<string | null>(firstVariant?.id || null);
-    const { toggleFavorite, isFavorite, reserveProduct, isReserved } = useStore();
+    const { toggleFavorite, isFavorite, reserveProduct, releaseReservation, isReserved } = useStore();
     const navigate = useNavigate();
 
+    const productVariants = useMemo(
+        () => (product ? erp.variants.filter(v => v.product_id === product.id) : []),
+        [erp.variants, product?.id]
+    );
+
+    const gallery = useMemo(() => {
+        if (!product) return ["/placeholder.svg"];
+        const fromErp = (product as any).images?.length
+            ? mediaUrls((product as any).images)
+            : null;
+        if (fromErp) return fromErp;
+        return [mediaUrl(product.image)];
+    }, [product]);
+
+    const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+    const [activeImage, setActiveImage] = useState(0);
+
+    useEffect(() => {
+        if (!product) return;
+        setSelectedVariantId(productVariants[0]?.id || null);
+        setActiveImage(0);
+    }, [product?.id, productVariants]);
+
     const favorited = isFavorite(product?.id || "");
+    const currentVariantId = selectedVariantId || productVariants[0]?.id || product?.id || "";
+    const selectedVariant = productVariants.find(v => v.id === currentVariantId);
 
-    // Check if the SPECIFIC variant is reserved, either locally or globally by this user
-    const currentVariantId = selectedVariantId || firstVariant?.id || product?.id || "";
-    const isVariantReserved = useMemo(() => {
-        // Local bookmark check
-        const local = isReserved(currentVariantId);
-        if (local) return true;
+    const ACTIVE_RESERVATION = [
+        "pending",
+        "confirmed_prepaid",
+        "confirmed_paid_fully",
+        "confirmed_no_prepayment",
+        "reserved",
+    ] as const;
 
-        // Global server check for current user
-        if (!currentUser) return false;
-        return erp.reservations.some(r =>
-            r.product_variant_id === currentVariantId &&
-            r.customer_name === currentUser.name &&
-            ['pending', 'confirmed_prepaid', 'confirmed_no_prepayment', 'reserved'].includes(r.status)
+    const hasActiveFitting = useMemo(() => {
+        if (!currentUser || !currentVariantId) return false;
+        return erp.reservations.some(
+            (r) =>
+                r.product_variant_id === currentVariantId &&
+                (r.customer_phone === currentUser.phone || r.customer_name === currentUser.name) &&
+                ACTIVE_RESERVATION.includes(r.status as (typeof ACTIVE_RESERVATION)[number])
         );
-    }, [currentVariantId, erp.reservations, currentUser, isReserved]);
+    }, [currentVariantId, erp.reservations, currentUser]);
+
+    // Drop stale local locks once a fitting is completed/cancelled so they can book again
+    useEffect(() => {
+        if (!currentVariantId) return;
+        if (!hasActiveFitting && isReserved(currentVariantId)) {
+            releaseReservation(currentVariantId);
+        }
+    }, [currentVariantId, hasActiveFitting, isReserved, releaseReservation]);
+
+    const isVariantReserved = hasActiveFitting;
 
     if (!product) return null;
 
@@ -57,7 +93,6 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
     };
 
     const handleReserve = async () => {
-        // Must be logged in
         if (!currentUser) {
             toast.error("Please sign in to reserve a fitting.", {
                 action: {
@@ -72,31 +107,46 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
 
         try {
             if (isERPProduct) {
-                const variantId = selectedVariantId || erp.variants.find(v => v.product_id === product.id)?.id;
+                const variantId = selectedVariantId || productVariants[0]?.id;
 
                 if (!variantId) {
-                    toast.error("This item cannot be reserved as no sizes are currently configured in the system.");
+                    toast.error("Please select a size and color before reserving.");
                     return;
                 }
 
                 const selectedV = erp.variants.find(v => v.id === variantId);
-                const variantDesc = selectedV ? `${selectedV.size} / ${selectedV.color}` : "";
+                if (!selectedV) {
+                    toast.error("Selected size/color is no longer available. Please choose again.");
+                    return;
+                }
+
+                const variantDesc = `${selectedV.size} / ${selectedV.color}`;
 
                 await erp.requestReservation({
                     customer_name: currentUser.name,
                     customer_phone: currentUser.phone || "N/A",
                     product_variant_id: variantId,
-                    notes: `Requested: ${product.name}${variantDesc ? ` (${variantDesc})` : ""}`
+                    notes: `Requested: ${product.name} — ${variantDesc}`
                 });
+
+                reserveProduct(variantId);
+            } else {
+                reserveProduct(product.id);
             }
 
-            reserveProduct(currentVariantId);
-            toast.success("Fitting reserved! We'll be in touch shortly.");
+            toast.success(
+                selectedVariant
+                    ? `Fitting reserved for ${selectedVariant.size} / ${selectedVariant.color}`
+                    : "Fitting reserved! We'll be in touch shortly."
+            );
+            onClose();
         } catch (err: any) {
             console.error("Reservation Error:", err);
             toast.error(err?.message || "Could not reserve — item may be out of stock.");
         }
     };
+
+    const mainImage = gallery[activeImage] || gallery[0];
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -105,14 +155,21 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
 
                     <div className="space-y-4">
                         <ThreeDViewer
-                            image={product.image}
+                            image={mainImage}
                             color={product.name.includes("Emerald") ? "#047857" : product.name.includes("Rose") ? "#E11D48" : "#D4AF37"}
                         />
                         <div className="grid grid-cols-4 gap-2">
-                            {[1, 2, 3, 4].map((i) => (
-                                <div key={i} className="aspect-square bg-muted rounded-md overflow-hidden border border-primary/5">
-                                    <img src={product.image} alt="" className="w-full h-full object-cover opacity-50 hover:opacity-100 transition-opacity cursor-pointer" />
-                                </div>
+                            {gallery.slice(0, 8).map((img, i) => (
+                                <button
+                                    key={`${img}-${i}`}
+                                    type="button"
+                                    onClick={() => setActiveImage(i)}
+                                    className={`aspect-square bg-muted rounded-md overflow-hidden border transition-opacity ${
+                                        activeImage === i ? "border-primary opacity-100" : "border-primary/5 opacity-60 hover:opacity-100"
+                                    }`}
+                                >
+                                    <img src={img} alt="" className="w-full h-full object-cover" />
+                                </button>
                             ))}
                         </div>
                     </div>
@@ -126,10 +183,7 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
                                 {product.name}
                             </DialogTitle>
                             <p className="text-2xl font-body text-primary/80">
-                                ${Number(selectedVariantId ?
-                                    (erp.variants.find(v => v.id === selectedVariantId)?.selling_price || product.price) :
-                                    product.price
-                                )}.00
+                                ${Number(selectedVariant?.selling_price || product.price)}.00
                             </p>
                         </div>
 
@@ -137,16 +191,22 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
                             {product.description}
                         </DialogDescription>
 
-                        {/* Variant Selection */}
                         <div className="space-y-4 py-4 border-y border-primary/5">
                             <div className="space-y-2">
-                                <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary/40 block">Available Options</span>
+                                <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary/40 block">
+                                    Select Size & Color
+                                </span>
                                 <div className="flex flex-wrap gap-2">
-                                    {erp.variants.filter(v => v.product_id === product.id).map(v => (
+                                    {productVariants.map(v => (
                                         <button
                                             key={v.id}
+                                            type="button"
                                             onClick={() => setSelectedVariantId(v.id)}
-                                            className={`px-4 py-2 text-[10px] font-bold uppercase tracking-widest border transition-all ${selectedVariantId === v.id ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20' : 'bg-transparent text-gray-400 border-gray-100 hover:border-primary/30'}`}
+                                            className={`px-4 py-2 text-[10px] font-bold uppercase tracking-widest border transition-all ${
+                                                selectedVariantId === v.id
+                                                    ? "bg-primary text-white border-primary shadow-lg shadow-primary/20"
+                                                    : "bg-transparent text-gray-400 border-gray-100 hover:border-primary/30"
+                                            }`}
                                         >
                                             {v.size} / {v.color}
                                             {v.selling_price && v.selling_price !== product.price && (
@@ -154,17 +214,20 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
                                             )}
                                         </button>
                                     ))}
-                                    {erp.variants.filter(v => v.product_id === product.id).length === 0 && (
+                                    {productVariants.length === 0 && (
                                         <p className="text-[10px] text-gray-300 italic">No specific variants available.</p>
                                     )}
                                 </div>
+                                {selectedVariant && (
+                                    <p className="text-[11px] text-primary font-medium pt-1">
+                                        Selected: <span className="font-bold uppercase tracking-widest">{selectedVariant.size} / {selectedVariant.color}</span>
+                                    </p>
+                                )}
                             </div>
                         </div>
 
                         <div className="space-y-4 pt-4">
                             <div className="flex flex-col gap-3">
-
-                                {/* Logged-in user badge */}
                                 {currentUser && (
                                     <div className="flex items-center gap-2 text-[10px] text-emerald-600 font-bold uppercase tracking-widest bg-emerald-50 px-4 py-2.5 rounded-xl border border-emerald-100">
                                         <UserCheck size={13} />
@@ -174,11 +237,11 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
 
                                 <Button
                                     onClick={handleReserve}
-                                    disabled={isVariantReserved}
+                                    disabled={isVariantReserved || (productVariants.length > 0 && !selectedVariantId)}
                                     className="w-full h-14 bg-primary text-primary-foreground hover:bg-primary/90 rounded-none tracking-[0.2em] text-xs uppercase"
                                 >
                                     {isVariantReserved ? (
-                                        <><CalendarCheck className="mr-2 h-4 w-4" /> ALREADY RESERVED</>
+                                        <><CalendarCheck className="mr-2 h-4 w-4" /> FITTING ALREADY OPEN</>
                                     ) : currentUser ? (
                                         <><CalendarCheck className="mr-2 h-4 w-4" /> RESERVE FOR FITTING</>
                                     ) : (
@@ -210,7 +273,7 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
                     </div>
                 </div>
             </DialogContent>
-        </Dialog >
+        </Dialog>
     );
 };
 

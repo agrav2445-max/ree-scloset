@@ -7,6 +7,7 @@ interface StoreState {
     reservations: string[];
     toggleFavorite: (productId: string) => void;
     reserveProduct: (productId: string) => void;
+    releaseReservation: (productId: string) => void;
     isFavorite: (productId: string) => boolean;
     isReserved: (productId: string) => boolean;
     clearStore: () => void;
@@ -30,6 +31,9 @@ export const useStore = create<StoreState>()(
                 if (!reservations.includes(productId)) {
                     set({ reservations: [...reservations, productId] });
                 }
+            },
+            releaseReservation: (productId) => {
+                set({ reservations: get().reservations.filter((id) => id !== productId) });
             },
             isFavorite: (productId) => get().favorites.includes(productId),
             isReserved: (productId) => get().reservations.includes(productId),

@@ -89,7 +89,7 @@ async function main() {
         // Add variants
         const sizes = ["S", "M", "L", "XL"];
         for (const size of sizes) {
-            await prisma.variant.upsert({
+            const variant = await prisma.variant.upsert({
                 where: { sku: `${p.name.slice(0, 3).toUpperCase()}-${size}` },
                 update: {},
                 create: {
@@ -99,6 +99,27 @@ async function main() {
                     color: "Original"
                 }
             });
+
+            const existingBatch = await prisma.inventoryBatch.findFirst({
+                where: {
+                    product_variant_id: variant.id,
+                    location_id: boutique.id,
+                    status: 'active',
+                }
+            });
+            if (!existingBatch) {
+                await prisma.inventoryBatch.create({
+                    data: {
+                        product_variant_id: variant.id,
+                        location_id: boutique.id,
+                        quantity_remaining: 5,
+                        quantity_reserved: 0,
+                        unit_cost: Math.round(p.price * 0.4),
+                        purchase_date: new Date(),
+                        status: 'active',
+                    }
+                });
+            }
         }
     }
 

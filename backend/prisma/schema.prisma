@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -285,6 +285,7 @@ model Reservation {
   employee           Employee?         @relation(fields: [assigned_employee_id], references: [id])
   prepayment_amount  Decimal?          @db.Decimal(10, 2)
   notes              String?           @db.Text
+  payment_proof      String?
   reserved_batches   Json?             
 }
 

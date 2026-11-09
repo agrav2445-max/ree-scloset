@@ -1,7 +1,6 @@
 
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import { products } from "@/data/products";
 import { useStore } from "@/hooks/use-store";
 import { Heart, Trash2, CalendarCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,20 +9,20 @@ import { Link } from "react-router-dom";
 
 import { useERPStore } from "@/hooks/use-erp-store";
 import { useMemo } from "react";
+import { mediaUrl } from "@/lib/media";
 
 const Favorites = () => {
     const { favorites, toggleFavorite, reserveProduct } = useStore();
     const erp = useERPStore();
 
     const collection = useMemo(() => {
-        const erpMapped = erp.products.map(p => ({
+        return erp.products.map(p => ({
             id: p.id,
             name: p.name,
             price: p.selling_price,
-            image: p.images?.[0] || "/placeholder.svg",
+            image: mediaUrl(p.images?.[0]),
             category: p.category_id,
         }));
-        return [...products, ...erpMapped];
     }, [erp.products]);
 
     const favoriteProducts = collection.filter((p) => favorites.includes(p.id));
