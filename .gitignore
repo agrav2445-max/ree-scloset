@@ -15,6 +15,10 @@ dist-ssr
 .env.*
 !.env.example
 
+# Local product image uploads (ephemeral on Render anyway)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

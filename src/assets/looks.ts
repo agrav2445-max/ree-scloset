@@ -1,0 +1,9 @@
+export { default as lookWhiteLace } from "./looks/white-lace.jpg";
+export { default as lookIvorySuit } from "./looks/ivory-suit.jpg";
+export { default as lookNightNoir } from "./looks/night-noir.jpg";
+export { default as lookNavyStars } from "./looks/navy-stars.jpg";
+export { default as lookCobalt } from "./looks/cobalt.jpg";
+export { default as lookBlushSuit } from "./looks/blush-suit.jpg";
+export { default as lookChampagne } from "./looks/champagne.jpg";
+export { default as lookBlackCoat } from "./looks/black-coat.jpg";
+export { default as lookCoral } from "./looks/coral.jpg";

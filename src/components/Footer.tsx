@@ -13,7 +13,7 @@ const Footer = () => (
 
         {/* Brand */}
         <div className="md:col-span-4">
-          <img src={logo} alt="Rina's Closet" className="h-24 w-auto mb-5 rounded-full mix-blend-multiply" />
+          <img src={logo} alt="Rina's Closet" className="h-16 w-auto mb-5 rounded-full brightness-110" />
           <div className="space-y-3">
             <div className="flex items-start gap-3">
               <MapPin size={16} className="text-primary mt-1 flex-shrink-0" />

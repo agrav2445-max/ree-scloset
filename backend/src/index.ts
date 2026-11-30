@@ -18,11 +18,22 @@ dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const app = express();
 const prisma = new PrismaClient();
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 const JWT_SECRET = process.env.JWT_SECRET || 'rina-secret-key-12345';
+const FRONTEND_ORIGINS = (process.env.FRONTEND_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+app.set('trust proxy', 1);
 
 // CORS must run before static uploads so WebGL/texture loads get ACAO headers
-app.use(cors());
+app.use(
+    cors({
+        origin: FRONTEND_ORIGINS.length ? FRONTEND_ORIGINS : true,
+        credentials: true,
+    })
+);
 
 // --- IMAGE STORAGE ---
 const UPLOADS_DIR = path.join(__dirname, '../uploads');
@@ -1328,6 +1339,6 @@ app.post('/api/orders', authenticate, async (req, res) => {
     }
 });
 
-app.listen(PORT, () => {
-    console.log(`🚀 ERP Backend running on http://localhost:${PORT}`);
+app.listen(PORT, '0.0.0.0', () => {
+    console.log(`ERP Backend listening on 0.0.0.0:${PORT}`);
 });

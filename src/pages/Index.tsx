@@ -2,9 +2,12 @@ import { useEffect } from "react";
 import Header from "@/components/Header";
 import HeroSection from "@/components/HeroSection";
 import LandingMarquee from "@/components/LandingMarquee";
-import CategoryBanner from "@/components/CategoryBanner";
+import SeasonQuote from "@/components/SeasonQuote";
 import AtelierStory from "@/components/AtelierStory";
+import CategoryBanner from "@/components/CategoryBanner";
+import SignatureLooks from "@/components/SignatureLooks";
 import ProductGrid from "@/components/ProductGrid";
+import LookFilmstrip from "@/components/LookFilmstrip";
 import FittingRitual from "@/components/FittingRitual";
 import ClientNotes from "@/components/ClientNotes";
 import BoutiqueVisit from "@/components/BoutiqueVisit";
@@ -33,9 +36,12 @@ const Index = () => {
       <main>
         <HeroSection />
         <LandingMarquee />
+        <SeasonQuote />
         <AtelierStory />
         <CategoryBanner />
+        <SignatureLooks />
         <ProductGrid />
+        <LookFilmstrip />
         <FittingRitual />
         <ClientNotes />
         <BoutiqueVisit />

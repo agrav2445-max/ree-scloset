@@ -96,6 +96,15 @@ export default {
           from: { transform: "translateX(0)" },
           to: { transform: "translateX(-50%)" },
         },
+        "ken-burns": {
+          "0%": { transform: "scale(1) translate(0, 0)" },
+          "50%": { transform: "scale(1.12) translate(-1.5%, 1%)" },
+          "100%": { transform: "scale(1) translate(0, 0)" },
+        },
+        float: {
+          "0%, 100%": { transform: "translateY(0)" },
+          "50%": { transform: "translateY(-12px)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -104,6 +113,8 @@ export default {
         "fade-in": "fade-in 1s ease-out forwards",
         "slide-in-right": "slide-in-right 0.6s ease-out forwards",
         marquee: "marquee 32s linear infinite",
+        "ken-burns": "ken-burns 28s ease-in-out infinite",
+        float: "float 6s ease-in-out infinite",
       },
     },
   },

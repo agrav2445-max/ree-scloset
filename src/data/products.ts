@@ -1,12 +1,13 @@
-
-import dress1 from "@/assets/dress1.jpg";
-import dress2 from "@/assets/dress2.jpg";
-import dress3 from "@/assets/dress3.jpg";
-import dress4 from "@/assets/dress4.jpg";
-import dress5 from "@/assets/dress5.jpg";
-import dress6 from "@/assets/dress6.jpg";
-import dress7 from "@/assets/dress7.jpg";
-import dress8 from "@/assets/dress8.jpg";
+import {
+  lookWhiteLace,
+  lookIvorySuit,
+  lookNightNoir,
+  lookNavyStars,
+  lookCobalt,
+  lookBlushSuit,
+  lookChampagne,
+  lookCoral,
+} from "@/assets/looks";
 
 export interface Product {
   id: string;
@@ -18,79 +19,79 @@ export interface Product {
   featured?: boolean;
   description: string;
   category: string;
-  modelUrl?: string; // Placeholder for 3D model path
+  modelUrl?: string;
   sizes?: string[];
   colors?: string[];
 }
 
 export const products: Product[] = [
-  { 
-    id: "1", 
-    name: "Blush Evening Gown", 
-    price: 289, 
-    image: dress1, 
-    tag: "New", 
+  {
+    id: "1",
+    name: "White Lace Column",
+    price: 289,
+    image: lookWhiteLace,
+    tag: "New",
     featured: true,
     category: "Evening",
-    description: "A breathtaking blush evening gown featuring delicate lace detailing and a flowing silk skirt. Perfect for gala events and formal celebrations."
+    description: "Sheer lace over a fitted column — photographed on the boutique floor. For evenings that should be remembered.",
   },
-  { 
-    id: "2", 
-    name: "Ivory Satin Dress", 
-    price: 199, 
-    image: dress2,
+  {
+    id: "2",
+    name: "Ivory Lace Suit",
+    price: 199,
+    image: lookIvorySuit,
     category: "Cocktail",
-    description: "Elegant ivory satin dress with a sophisticated silhouette and subtle sheen. A timeless piece for any cocktail party."
+    description: "Ivory peplum and lace sleeves. A day-to-dinner suit that still feels like an occasion.",
   },
-  { 
-    id: "3", 
-    name: "Gold Champagne Maxi", 
-    price: 349, 
-    image: dress3, 
+  {
+    id: "3",
+    name: "Night Noir Set",
+    price: 349,
+    image: lookNightNoir,
     tag: "Best Seller",
     category: "Evening",
-    description: "Radiant gold champagne maxi dress designed to turn heads. Features a plunging neckline and exquisite beadwork."
+    description: "Sleeveless black with gold buttons and lace hem. City lights, a terrace, then home.",
   },
-  { 
-    id: "4", 
-    name: "Dusty Rose Midi", 
-    price: 179, 
-    image: dress4,
+  {
+    id: "4",
+    name: "Navy Star Suit",
+    price: 179,
+    image: lookNavyStars,
     category: "Casual",
-    description: "Charming dusty rose midi dress with a flattering wrap design and floral accents. Ideal for garden parties and brunch."
+    description: "Navy with star-embroidered tulle sleeves and hem. Quiet sparkle for after-hours.",
   },
-  { 
-    id: "5", 
-    name: "Noir Velvet Gown", 
-    price: 399, 
-    image: dress5, 
-    tag: "Exclusive", 
+  {
+    id: "5",
+    name: "Cobalt Coat Dress",
+    price: 399,
+    image: lookCobalt,
+    tag: "Exclusive",
     featured: true,
     category: "Evening",
-    description: "Luxurious noir velvet gown that exudes elegance and mystery. Features a high slit and structured bodice."
+    description: "The color that arrives. Structured cobalt with puff sleeves and a jewel buckle.",
   },
-  { 
-    id: "6", 
-    name: "Lavender Floral", 
-    price: 159, 
-    image: dress6,
+  {
+    id: "6",
+    name: "Blush Lace Suit",
+    price: 159,
+    image: lookBlushSuit,
     category: "Summer",
-    description: "Lightweight lavender floral dress perfect for warm summer days. Breathable fabric and vibrant print."
+    description: "Blush peplum over lace. Soft, fitted, and photographed in-house.",
   },
-  { 
-    id: "7", 
-    name: "Emerald Silk Gown", 
-    price: 329, 
-    image: dress7,
+  {
+    id: "7",
+    name: "Champagne Lace",
+    price: 329,
+    image: lookChampagne,
     category: "Evening",
-    description: "Stunning emerald silk gown with a rich color and smooth texture. A masterpiece of modern haute couture."
+    description: "Champagne lace from neck to hem. Bridal or gala — whichever you call the night.",
   },
-  { 
-    id: "8", 
-    name: "Coral Wrap Dress", 
-    price: 189, 
-    image: dress8,
+  {
+    id: "8",
+    name: "Coral Coat Dress",
+    price: 189,
+    image: lookCoral,
     category: "Summer",
-    description: "Vibrant coral wrap dress that offers both comfort and style. A versatile addition to your summer wardrobe."
+    description: "Hot coral coat dress with puff sleeves. Walk-in color for the boutique floor.",
   },
 ];

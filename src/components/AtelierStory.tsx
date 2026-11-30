@@ -1,62 +1,64 @@
 import { Link } from "react-router-dom";
-import dress1 from "@/assets/dress1.jpg";
-import dress4 from "@/assets/dress4.jpg";
-import dress7 from "@/assets/dress7.jpg";
+import { lookWhiteLace, lookIvorySuit, lookBlushSuit } from "@/assets/looks";
 
 const AtelierStory = () => (
-  <section className="relative py-24 md:py-32 overflow-hidden bg-background">
-    <p className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 font-display italic text-[18vw] leading-none text-primary/[0.07] select-none whitespace-nowrap">
+  <section className="relative py-28 md:py-36 overflow-hidden bg-background">
+    <p className="pointer-events-none absolute -top-8 left-0 font-display italic text-[22vw] leading-none text-primary/[0.06] select-none whitespace-nowrap">
       atelier
     </p>
 
-    <div className="container relative z-10 grid lg:grid-cols-2 gap-16 items-center">
-      <div className="relative h-[480px] md:h-[560px]">
-        <div className="absolute left-0 top-10 w-[58%] h-[78%] overflow-hidden">
-          <img src={dress7} alt="" className="w-full h-full object-cover" />
+    <div className="container relative z-10 grid lg:grid-cols-12 gap-16 items-center">
+      <div className="lg:col-span-6 relative h-[520px] md:h-[640px]">
+        <div className="absolute left-0 top-8 w-[62%] h-[82%] overflow-hidden">
+          <img src={lookWhiteLace} alt="" className="w-full h-full object-cover object-top hover:scale-105 transition-transform duration-[1.6s]" />
         </div>
-        <div className="absolute right-0 top-0 w-[48%] h-[52%] overflow-hidden border-[10px] border-background shadow-xl">
-          <img src={dress1} alt="" className="w-full h-full object-cover" />
+        <div className="absolute right-0 top-0 w-[46%] h-[48%] overflow-hidden border-[12px] border-background shadow-2xl">
+          <img src={lookIvorySuit} alt="" className="w-full h-full object-cover object-top" />
         </div>
-        <div className="absolute right-8 bottom-0 w-[42%] h-[40%] overflow-hidden">
-          <img src={dress4} alt="" className="w-full h-full object-cover" />
+        <div className="absolute right-6 bottom-0 w-[40%] h-[38%] overflow-hidden">
+          <img src={lookBlushSuit} alt="" className="w-full h-full object-cover object-top" />
         </div>
-        <div className="absolute left-[18%] bottom-10 bg-primary text-primary-foreground px-5 py-4">
-          <p className="font-display italic text-xl leading-none">est.</p>
-          <p className="font-body text-[10px] tracking-[0.3em] uppercase mt-1">Addis Ababa</p>
+        <div className="absolute left-[12%] bottom-8 bg-primary text-primary-foreground px-6 py-5 shadow-lg">
+          <p className="font-display italic text-2xl leading-none">est.</p>
+          <p className="font-body text-[10px] tracking-[0.35em] uppercase mt-1.5">Addis Ababa</p>
         </div>
       </div>
 
-      <div>
-        <p className="font-display italic text-2xl text-primary mb-1">the house of</p>
-        <h2 className="font-display text-5xl md:text-6xl font-light tracking-[0.06em] mb-6">
+      <div className="lg:col-span-6 lg:pl-6">
+        <p className="font-display italic text-2xl md:text-3xl text-primary mb-2">the house of</p>
+        <h2 className="font-display text-6xl md:text-7xl font-light tracking-[0.08em] mb-6">
           RINA
         </h2>
-        <div className="w-16 h-px bg-primary mb-8" />
-        <p className="font-body text-muted-foreground leading-relaxed mb-5">
-          Rina&apos;s Closet is a private boutique — not a warehouse of racks.
+        <div className="flex items-center gap-4 mb-8">
+          <span className="w-16 h-px bg-primary" />
+          <span className="font-body text-[10px] tracking-[0.35em] uppercase text-muted-foreground">Photographed in-house</span>
+        </div>
+        <p className="font-display italic text-xl md:text-2xl text-foreground/80 leading-snug mb-6">
+          We do not sell a rack. We keep a room.
+        </p>
+        <p className="font-body text-muted-foreground leading-relaxed mb-5 max-w-md">
           Every silhouette is chosen to be tried on, held, and remembered.
-          We keep a small floor so the fitting stays intimate.
+          The floor stays small so the fitting stays intimate — one woman, one stylist, one mirror.
         </p>
-        <p className="font-body text-muted-foreground leading-relaxed mb-10">
-          Reserve a piece online, then come to Garad City Center. A stylist walks
-          you through fabric, fall, and finish. If it&apos;s yours, we complete the sale
-          in house. If not, the hold simply expires.
+        <p className="font-body text-muted-foreground leading-relaxed mb-10 max-w-md">
+          Reserve online. Arrive at Garad City Center. If it is yours, we complete the sale in house.
+          If not, the hold simply expires.
         </p>
-        <div className="grid grid-cols-3 gap-6 mb-10">
+        <div className="grid grid-cols-3 gap-6 mb-10 max-w-md">
           {[
             { n: "01", t: "Curated" },
             { n: "02", t: "Fitted" },
             { n: "03", t: "Kept" },
           ].map((item) => (
-            <div key={item.n} className="border-t border-foreground/15 pt-3">
-              <p className="font-display italic text-primary text-lg">{item.n}</p>
+            <div key={item.n} className="border-t border-foreground/15 pt-4">
+              <p className="font-display italic text-primary text-xl">{item.n}</p>
               <p className="font-body text-[11px] tracking-[0.22em] uppercase mt-1">{item.t}</p>
             </div>
           ))}
         </div>
         <Link
           to="/contact"
-          className="inline-block border border-foreground/25 font-body text-[11px] tracking-[0.25em] uppercase px-10 py-3.5 hover:bg-foreground hover:text-background transition-all duration-500"
+          className="inline-block border border-foreground/25 font-body text-[11px] tracking-[0.28em] uppercase px-10 py-3.5 hover:bg-foreground hover:text-background transition-all duration-500"
         >
           Visit the Atelier
         </Link>

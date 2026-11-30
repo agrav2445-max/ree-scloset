@@ -22,12 +22,12 @@ const steps = [
 ];
 
 const FittingRitual = () => (
-  <section className="py-24 bg-secondary/60">
+  <section className="py-24 md:py-32 bg-secondary/70">
     <div className="container">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-16">
         <div>
           <p className="font-display italic text-2xl text-primary mb-1">how it feels</p>
-          <h2 className="font-display text-5xl md:text-6xl font-light tracking-[0.06em]">
+          <h2 className="font-display text-5xl md:text-7xl font-light tracking-[0.08em]">
             THE RITUAL
           </h2>
         </div>
@@ -36,11 +36,14 @@ const FittingRitual = () => (
         </p>
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-px bg-foreground/10 border border-foreground/10">
+      <div className="relative grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="hidden lg:block absolute top-10 left-[8%] right-[8%] h-px bg-primary/30" />
         {steps.map((s) => (
-          <div key={s.n} className="bg-background p-8 min-h-[260px] flex flex-col">
-            <span className="font-display italic text-4xl text-primary/70">{s.n}</span>
-            <h3 className="font-display text-3xl mt-6 mb-3 tracking-wide">{s.title}</h3>
+          <div key={s.n} className="relative bg-background p-8 min-h-[280px] flex flex-col border border-foreground/5 hover:border-primary/40 hover:-translate-y-1 transition-all duration-500">
+            <span className="relative z-10 w-10 h-10 rounded-full bg-primary text-primary-foreground font-display italic text-lg flex items-center justify-center">
+              {s.n.replace("0", "")}
+            </span>
+            <h3 className="font-display text-3xl mt-8 mb-3 tracking-wide">{s.title}</h3>
             <p className="font-body text-sm text-muted-foreground leading-relaxed mt-auto">{s.copy}</p>
           </div>
         ))}

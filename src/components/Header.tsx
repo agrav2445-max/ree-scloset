@@ -63,7 +63,7 @@ const Header = () => {
             <img
               src={logo}
               alt="Rina's Closet"
-              className="h-24 md:h-28 w-auto object-contain rounded-full transition-transform hover:scale-105 duration-500 mix-blend-multiply"
+              className="h-16 md:h-20 w-auto object-contain rounded-full transition-transform hover:scale-105 duration-500 mix-blend-multiply"
             />
           </Link>
 

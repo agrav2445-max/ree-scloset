@@ -7,12 +7,14 @@ import { toast } from "sonner";
 
 import { useERPStore } from "@/hooks/use-erp-store";
 import { mediaUrls } from "@/lib/media";
-import dress1 from "@/assets/dress1.jpg";
-import dress2 from "@/assets/dress2.jpg";
-import dress3 from "@/assets/dress3.jpg";
-import dress4 from "@/assets/dress4.jpg";
-import dress5 from "@/assets/dress5.jpg";
-import dress6 from "@/assets/dress6.jpg";
+import {
+  lookWhiteLace,
+  lookIvorySuit,
+  lookNightNoir,
+  lookNavyStars,
+  lookCobalt,
+  lookBlushSuit,
+} from "@/assets/looks";
 
 const ProductGrid = () => {
   const erp = useERPStore();
@@ -49,7 +51,7 @@ const ProductGrid = () => {
       <div className="container">
         <div className="text-center mb-16">
           <p className="font-display italic text-2xl text-primary mb-1 animate-fade-in">this season</p>
-          <h2 className="font-display text-5xl md:text-6xl font-light text-foreground tracking-[0.06em] mb-4 animate-fade-in-up">
+          <h2 className="font-display text-5xl md:text-7xl font-light text-foreground tracking-[0.08em] mb-4 animate-fade-in-up">
             THE LOOKBOOK
           </h2>
           <p className="font-body text-sm text-muted-foreground max-w-md mx-auto mb-4">
@@ -147,12 +149,12 @@ const ProductGrid = () => {
 };
 
 const lookbookLooks = [
-  { name: "Ivory Column", tag: "Evening", image: dress1 },
-  { name: "Blush Drape", tag: "Atelier", image: dress2 },
-  { name: "Noir Slip", tag: "Cocktail", image: dress3 },
-  { name: "Garden Silk", tag: "Day", image: dress4 },
-  { name: "Gold Hour", tag: "Gala", image: dress5 },
-  { name: "Rose Armor", tag: "New", image: dress6 },
+  { name: "White Lace", tag: "Evening", image: lookWhiteLace },
+  { name: "Ivory Suit", tag: "Atelier", image: lookIvorySuit },
+  { name: "Night Noir", tag: "Cocktail", image: lookNightNoir },
+  { name: "Navy Stars", tag: "Day", image: lookNavyStars },
+  { name: "Cobalt Hour", tag: "Gala", image: lookCobalt },
+  { name: "Blush Lace", tag: "New", image: lookBlushSuit },
 ];
 
 const LookbookFallback = () => (
