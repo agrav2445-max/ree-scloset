@@ -29,3 +29,4 @@ backend/uploads/*
 *.njsproj
 *.sln
 *.sw?
+.neon

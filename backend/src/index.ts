@@ -15,6 +15,8 @@ import {
 } from './notifications';
 
 dotenv.config({ path: path.join(__dirname, '../.env') });
+dotenv.config({ path: path.join(__dirname, '../../.env.local'), override: true });
+dotenv.config({ path: path.join(__dirname, '../../.env'), override: true });
 
 const app = express();
 const prisma = new PrismaClient();
@@ -78,8 +80,22 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // --- HEALTH CHECK ---
-app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+app.get('/api/health', async (req, res) => {
+    try {
+        await prisma.$queryRaw`SELECT 1`;
+        res.json({
+            status: 'ok',
+            database: 'connected',
+            branch: process.env.NEON_BRANCH || null,
+            timestamp: new Date().toISOString(),
+        });
+    } catch (error) {
+        res.status(503).json({
+            status: 'error',
+            database: 'disconnected',
+            timestamp: new Date().toISOString(),
+        });
+    }
 });
 
 // --- AUTHENTICATION (STAFF) ---
