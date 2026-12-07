@@ -7,7 +7,7 @@ import {
     DialogDescription,
 } from "@/components/ui/dialog";
 import { Product } from "@/data/products";
-import ThreeDViewer from "./ThreeDViewer";
+import { formatETB } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Heart, CalendarCheck, Share2, Lock, UserCheck } from "lucide-react";
 import { useStore } from "@/hooks/use-store";
@@ -21,9 +21,11 @@ interface ProductDetailModalProps {
     product: Product | null;
     isOpen: boolean;
     onClose: () => void;
+    /** Shirt icon: show the cloth-only photo. Person icon: the model wearing it. */
+    showGarment?: boolean;
 }
 
-const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProps) => {
+const ProductDetailModal = ({ product, isOpen, onClose, showGarment = false }: ProductDetailModalProps) => {
     const erp = useERPStore();
     const auth = useAuthStore();
     const currentUser = auth.currentUser;
@@ -50,8 +52,8 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
     useEffect(() => {
         if (!product) return;
         setSelectedVariantId(productVariants[0]?.id || null);
-        setActiveImage(0);
-    }, [product?.id, productVariants]);
+        setActiveImage(showGarment && gallery.length > 1 ? 1 : 0);
+    }, [product?.id, productVariants, showGarment, gallery.length]);
 
     const favorited = isFavorite(product?.id || "");
     const currentVariantId = selectedVariantId || productVariants[0]?.id || product?.id || "";
@@ -154,10 +156,9 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 py-4">
 
                     <div className="space-y-4">
-                        <ThreeDViewer
-                            image={mainImage}
-                            color={product.name.includes("Emerald") ? "#047857" : product.name.includes("Rose") ? "#E11D48" : "#D4AF37"}
-                        />
+                        <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#f4efe8]">
+                            <img src={mainImage} alt={product.name} className="absolute inset-0 h-full w-full object-cover object-center" />
+                        </div>
                         <div className="grid grid-cols-4 gap-2">
                             {gallery.slice(0, 8).map((img, i) => (
                                 <button
@@ -183,7 +184,7 @@ const ProductDetailModal = ({ product, isOpen, onClose }: ProductDetailModalProp
                                 {product.name}
                             </DialogTitle>
                             <p className="text-2xl font-body text-primary/80">
-                                ${Number(selectedVariant?.selling_price || product.price)}.00
+                                {formatETB(Number(selectedVariant?.selling_price || product.price))}
                             </p>
                         </div>
 

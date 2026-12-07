@@ -164,3 +164,50 @@ export async function prepareProductImages(
     }
     return out;
 }
+
+const STUDIO_CREAM = "#f4efe8";
+const cutoutCache = new Map<string, Promise<string>>();
+
+/** Isolate the subject and place it on a Meshki-style cream studio. */
+export function studioCutout(src: string): Promise<string> {
+    const hit = cutoutCache.get(src);
+    if (hit) return hit;
+
+    const job = (async () => {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`Could not fetch look (${res.status})`);
+        const blob = await res.blob();
+        const cutout = await removeBackgroundBlob(blob);
+        const objectUrl = URL.createObjectURL(cutout);
+        try {
+            const img = await loadImage(objectUrl);
+            const maxDim = 900;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+                if (w > h) {
+                    h = Math.round((h * maxDim) / w);
+                    w = maxDim;
+                } else {
+                    w = Math.round((w * maxDim) / h);
+                    h = maxDim;
+                }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) throw new Error("Canvas unavailable");
+            ctx.fillStyle = STUDIO_CREAM;
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL("image/png");
+        } finally {
+            URL.revokeObjectURL(objectUrl);
+        }
+    })();
+
+    cutoutCache.set(src, job);
+    job.catch(() => cutoutCache.delete(src));
+    return job;
+}

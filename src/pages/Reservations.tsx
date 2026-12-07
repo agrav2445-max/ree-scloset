@@ -17,6 +17,7 @@ import { useAuthStore } from "@/hooks/use-auth-store";
 import { mediaUrl } from "@/lib/media";
 import ListFilterBar from "@/components/ListFilterBar";
 import { reservationPrice } from "@/components/ReservationPaymentDialog";
+import { formatETB } from "@/lib/money";
 
 const Reservations = () => {
     const [selectedTicket, setSelectedTicket] = useState<any>(null);
@@ -189,8 +190,8 @@ const Reservations = () => {
       </div>
       <div class="stats">
         <div><div class="label">Status</div><div class="val">${escapeHtml(status)}</div></div>
-        <div><div class="label">Paid</div><div class="val">$${paid}</div></div>
-        <div><div class="label">Balance Due</div><div class="val">$${due}</div></div>
+        <div><div class="label">Paid</div><div class="val">${formatETB(paid)}</div></div>
+        <div><div class="label">Balance Due</div><div class="val">${formatETB(due)}</div></div>
       </div>
       <div class="dates">
         <div><div class="label">Booked</div><div>${escapeHtml(booked)}</div></div>
@@ -348,13 +349,13 @@ const Reservations = () => {
                                 <div>
                                     <p className="text-[8px] uppercase tracking-widest text-neutral-400 font-bold">Paid</p>
                                     <p className="text-xs font-bold mt-1">
-                                        ${Number(selectedTicket?.paid || selectedTicket?.prepayment_amount || 0).toFixed(2)}
+                                        {formatETB(Number(selectedTicket?.paid || selectedTicket?.prepayment_amount || 0))}
                                     </p>
                                 </div>
                                 <div>
                                     <p className="text-[8px] uppercase tracking-widest text-neutral-400 font-bold">Balance Due</p>
                                     <p className="text-xs font-bold mt-1">
-                                        ${Number(selectedTicket?.due ?? 0).toFixed(2)}
+                                        {formatETB(Number(selectedTicket?.due ?? 0))}
                                     </p>
                                 </div>
                             </div>

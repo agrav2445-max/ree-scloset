@@ -1,9 +1,9 @@
-const API_ORIGIN =
-    (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/api\/?$/, "") ||
-    "http://localhost:5000";
+const configuredApi = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
 
-export const API_URL =
-    (import.meta.env.VITE_API_URL as string | undefined) || "http://localhost:5000/api";
+/** Same-origin `/api` on Vercel (see vercel.json). Override with VITE_API_URL for a remote API. */
+export const API_URL = configuredApi || "/api";
+
+const API_ORIGIN = configuredApi ? configuredApi.replace(/\/api\/?$/, "") : "";
 
 /** Prefer same-origin /uploads so Vite proxy serves files (avoids WebGL CORS crashes). */
 function toSameOriginUpload(absoluteUrl: string): string {

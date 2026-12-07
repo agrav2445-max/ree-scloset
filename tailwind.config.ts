@@ -63,8 +63,8 @@ export default {
         },
       },
       fontFamily: {
-        display: ['Cormorant Garamond', 'serif'],
-        body: ['Jost', 'sans-serif'],
+        display: ['Cormorant Garamond', 'Georgia', 'serif'],
+        body: ['DM Sans', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -97,9 +97,9 @@ export default {
           to: { transform: "translateX(-50%)" },
         },
         "ken-burns": {
-          "0%": { transform: "scale(1) translate(0, 0)" },
-          "50%": { transform: "scale(1.12) translate(-1.5%, 1%)" },
-          "100%": { transform: "scale(1) translate(0, 0)" },
+          "0%": { transform: "scale(1)" },
+          "50%": { transform: "scale(1.05)" },
+          "100%": { transform: "scale(1)" },
         },
         float: {
           "0%, 100%": { transform: "translateY(0)" },

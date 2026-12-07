@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useStore } from "@/hooks/use-store";
-import { Search, Filter, SlidersHorizontal, Grid2X2, List } from "lucide-react";
+import { Search, Filter, SlidersHorizontal, UserRound, Shirt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,11 +14,12 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import ProductDetailModal from "@/components/ProductDetailModal";
+import ProductCard from "@/components/ProductCard";
 import { toast } from "sonner";
-import { Heart, Eye } from "lucide-react";
 
 import { useERPStore } from "@/hooks/use-erp-store";
 import { mediaUrls } from "@/lib/media";
+import { products as catalog } from "@/data/products";
 
 const Shop = () => {
     const erp = useERPStore();
@@ -26,17 +27,34 @@ const Shop = () => {
     const [category, setCategory] = useState("all");
     const [sortBy, setSortBy] = useState("featured");
     const [selectedProduct, setSelectedProduct] = useState<any>(null);
+    const [garmentView, setGarmentView] = useState(false);
     const { toggleFavorite, isFavorite } = useStore();
 
+    const usingCatalog = erp.products.length === 0;
+
     const collection = useMemo(() => {
-        return erp.products.map(p => {
+        const looks = catalog.map((p) => p.image);
+        const fill = (image: string | undefined, images: string[] | undefined, index: number) => {
+            const real = (images || []).filter((src) => src && !src.includes("placeholder"));
+            if (real.length) return { image: real[0], images: real };
+            const standIn = image && !image.includes("placeholder") ? image : looks[index % looks.length];
+            return { image: standIn, images: [standIn] };
+        };
+        if (usingCatalog) {
+            return catalog.map((p, index) => ({
+                ...p,
+                ...fill(p.image, p.images, index),
+            }));
+        }
+        return erp.products.map((p, index) => {
             const imgs = mediaUrls(p.images);
+            const photo = fill(imgs[0], imgs, index);
             return {
                 id: p.id,
                 name: p.name,
                 price: p.selling_price,
-                image: imgs[0],
-                images: imgs,
+                image: photo.image,
+                images: photo.images,
                 category: p.category_id,
                 description: p.description,
                 featured: false,
@@ -44,7 +62,7 @@ const Shop = () => {
                 colors: p.colors
             };
         });
-    }, [erp.products]);
+    }, [erp.products, usingCatalog]);
 
     const categories = useMemo(() => {
         return ["all", ...new Set(collection.map((p) => p.category.toLowerCase()))];
@@ -69,6 +87,7 @@ const Shop = () => {
                 (b.quantity_remaining - (b.quantity_reserved || 0)) > 0
             );
 
+            if (usingCatalog) return matchesSearch && matchesCategory;
             return matchesSearch && matchesCategory && hasStock;
         });
 
@@ -81,12 +100,13 @@ const Shop = () => {
         }
 
         return result;
-    }, [collection, search, category, sortBy, erp.batches, erp.variants]);
+    }, [collection, search, category, sortBy, erp.batches, erp.variants, usingCatalog]);
 
     const handleFavorite = (e: React.MouseEvent, productId: string) => {
         e.stopPropagation();
+        const saved = isFavorite(productId);
         toggleFavorite(productId);
-        toast.success(isFavorite(productId) ? "Removed from favorites" : "Added to favorites");
+        toast.success(saved ? "Removed from favorites" : "Added to favorites");
     };
 
     useEffect(() => {
@@ -150,60 +170,49 @@ const Shop = () => {
                     </div>
 
                     {/* Results Info */}
-                    <div className="mb-6 flex items-center justify-between">
+                    <div className="mb-6 flex items-center justify-between gap-4">
                         <p className="font-body text-xs uppercase tracking-widest text-muted-foreground">
                             Showing {filteredProducts.length} results
                         </p>
+                        <div className="flex items-center gap-1 border border-foreground/10">
+                            <button
+                                type="button"
+                                onClick={() => setGarmentView(false)}
+                                className={`p-2.5 ${!garmentView ? "bg-foreground text-background" : "text-foreground/50 hover:text-foreground"}`}
+                                aria-label="Show the model wearing the piece"
+                                title="On the model"
+                            >
+                                <UserRound size={16} strokeWidth={1.5} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setGarmentView(true)}
+                                className={`p-2.5 ${garmentView ? "bg-foreground text-background" : "text-foreground/50 hover:text-foreground"}`}
+                                aria-label="Show the cloth only"
+                                title="Cloth only"
+                            >
+                                <Shirt size={16} strokeWidth={1.5} />
+                            </button>
+                        </div>
                     </div>
 
                     {/* Grid */}
                     {filteredProducts.length > 0 ? (
-                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                            {filteredProducts.map((product, i) => {
-                                const favorited = isFavorite(product.id);
-                                return (
-                                    <div
-                                        key={product.id}
-                                        onClick={() => setSelectedProduct(product)}
-                                        className="group cursor-pointer relative overflow-hidden animate-fade-in-up border border-primary/5 bg-background"
-                                        style={{ animationDelay: `${i * 0.05}s` }}
-                                    >
-                                        <div className="aspect-[3/4] overflow-hidden relative">
-                                            <img
-                                                src={product.image}
-                                                alt={product.name}
-                                                className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
-                                            />
-                                            <div className="absolute inset-0 bg-black/5 group-hover:bg-black/10 transition-colors" />
-
-                                            {(product as any).tag && (
-                                                <span className="absolute top-3 left-3 bg-primary/90 text-primary-foreground font-body text-[8px] tracking-[0.2em] uppercase px-3 py-1.5">
-                                                    {(product as any).tag}
-                                                </span>
-                                            )}
-
-                                            <div className="absolute top-3 right-3 flex flex-col gap-2 opacity-0 translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-500">
-                                                <button
-                                                    onClick={(e) => handleFavorite(e, product.id)}
-                                                    className={`bg-background/90 backdrop-blur-sm p-2 hover:bg-primary hover:text-primary-foreground transition-colors duration-300 ${favorited ? "text-primary border border-primary/50" : "text-foreground"}`}
-                                                >
-                                                    <Heart size={14} strokeWidth={1.5} className={favorited ? "fill-primary" : ""} />
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div className="p-4 text-center">
-                                            <span className="text-[9px] tracking-[0.25em] text-primary/60 uppercase font-body block mb-1">
-                                                {product.category}
-                                            </span>
-                                            <h3 className="font-display text-lg font-medium leading-tight mb-1 group-hover:text-primary transition-colors">
-                                                {product.name}
-                                            </h3>
-                                            <p className="font-body text-sm text-muted-foreground">${product.price}.00</p>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-12">
+                            {filteredProducts.map((product) => (
+                                <ProductCard
+                                    key={product.id}
+                                    name={product.name}
+                                    images={product.images?.length ? product.images : [product.image]}
+                                    price={product.price}
+                                    category={product.category}
+                                    tag={(product as any).tag}
+                                    favorited={isFavorite(product.id)}
+                                    showGarment={garmentView}
+                                    onClick={() => setSelectedProduct(product)}
+                                    onFavorite={(e) => handleFavorite(e, product.id)}
+                                />
+                            ))}
                         </div>
                     ) : (
                         <div className="text-center py-20 bg-muted/20 border border-dashed border-primary/10">
@@ -226,6 +235,7 @@ const Shop = () => {
             <ProductDetailModal
                 product={selectedProduct}
                 isOpen={!!selectedProduct}
+                showGarment={garmentView}
                 onClose={() => setSelectedProduct(null)}
             />
             <Footer />

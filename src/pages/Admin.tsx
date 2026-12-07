@@ -342,6 +342,41 @@ const Admin = () => {
             toast.error("Failed to assign task. Check staff registry.");
         }
     };
+    const fileFrom = (formData: FormData, name: string) => {
+        const file = formData.get(name);
+        return file instanceof File && file.size > 0 ? file : null;
+    };
+
+    const encodeLook = async (modelFile: File | null, garmentFile: File | null, current: string[] = []) => {
+        let model = current[0] && !current[0].includes("placeholder") ? current[0] : "";
+        let garment = current[1] && !current[1].includes("placeholder") ? current[1] : "";
+        if (!modelFile && !garmentFile) {
+            return [model, garment].filter(Boolean);
+        }
+        setImageBusy(true);
+        const toastId = toast.loading("Processing photos…");
+        try {
+            if (modelFile) {
+                const [url] = await prepareProductImages([modelFile], {
+                    enhance: false,
+                    onProgress: (msg) => toast.loading(msg, { id: toastId }),
+                });
+                model = url;
+            }
+            if (garmentFile) {
+                const [url] = await prepareProductImages([garmentFile], {
+                    enhance: enhanceImages,
+                    onProgress: (msg) => toast.loading(msg, { id: toastId }),
+                });
+                garment = url;
+            }
+            toast.success("Photos ready", { id: toastId });
+        } finally {
+            setImageBusy(false);
+        }
+        return [model, garment].filter(Boolean);
+    };
+
     const handleAddProduct = async (e: React.FormEvent<HTMLFormElement>) => {
         if (erp.isPeriodLocked) {
             toast.error("Fiscal Period is Locked. Catalog changes restricted.");
@@ -352,34 +387,14 @@ const Admin = () => {
         const formData = new FormData(e.currentTarget);
 
         let images: string[] = [];
-        const files = (formData.getAll("images") as File[]).filter((f) => f && f.name && f.size > 0);
-        if (files.length > 0) {
-            try {
-                setImageBusy(true);
-                const toastId = toast.loading(
-                    enhanceImages ? "Enhancing images (downloads free model once)…" : "Processing images…"
-                );
-                images = await prepareProductImages(files, {
-                    enhance: enhanceImages,
-                    onProgress: (msg) => toast.loading(msg, { id: toastId }),
-                });
-                const allPng = images.every((src) => src.startsWith("data:image/png"));
-                toast.success(
-                    enhanceImages && allPng
-                        ? "Background removed — images enhanced"
-                        : "Images ready",
-                    { id: toastId }
-                );
-            } catch (err: any) {
-                toast.error(err?.message || "Image processing failed");
-                setImageBusy(false);
-                return;
-            } finally {
-                setImageBusy(false);
-            }
-        } else {
-            images = ["/placeholder.svg"];
+        try {
+            images = await encodeLook(fileFrom(formData, "image_model"), fileFrom(formData, "image_garment"));
+        } catch (err: any) {
+            toast.error(err?.message || "Image processing failed");
+            setImageBusy(false);
+            return;
         }
+        if (!images.length) images = ["/placeholder.svg"];
 
         const sizes = selectedSizes.length > 0 ? selectedSizes : ["OS"];
         const colors = selectedColors.length > 0 ? selectedColors : ["Default"];
@@ -433,31 +448,17 @@ const Admin = () => {
         const productId = editingProduct.id;
 
         let images = editingProduct.images;
-        const files = (formData.getAll("images") as File[]).filter((f) => f && f.name && f.size > 0);
-        if (files.length > 0) {
-            try {
-                setImageBusy(true);
-                const toastId = toast.loading(
-                    enhanceImages ? "Enhancing images (downloads free model once)…" : "Processing images…"
-                );
-                images = await prepareProductImages(files, {
-                    enhance: enhanceImages,
-                    onProgress: (msg) => toast.loading(msg, { id: toastId }),
-                });
-                const allPng = images.every((src) => src.startsWith("data:image/png"));
-                toast.success(
-                    enhanceImages && allPng
-                        ? "Background removed — images enhanced"
-                        : "Images ready",
-                    { id: toastId }
-                );
-            } catch (err: any) {
-                toast.error(err?.message || "Image processing failed");
-                setImageBusy(false);
-                return;
-            } finally {
-                setImageBusy(false);
-            }
+        try {
+            const next = await encodeLook(
+                fileFrom(formData, "image_model"),
+                fileFrom(formData, "image_garment"),
+                editingProduct.images || []
+            );
+            if (next.length) images = next;
+        } catch (err: any) {
+            toast.error(err?.message || "Image processing failed");
+            setImageBusy(false);
+            return;
         }
 
         try {
@@ -961,16 +962,27 @@ const Admin = () => {
                                                     </div>
                                                 )}
                                             </div>
-                                            <div className="space-y-2">
-                                                <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Images (Upload)</Label>
-                                                <Input name="images" type="file" multiple accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-primary/20 transition-all cursor-pointer" />
+                                            <div className="space-y-3">
+                                                <Label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest px-1">Photos</Label>
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                    <div className="space-y-1.5">
+                                                        <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">On the model</p>
+                                                        <Input name="image_model" type="file" accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-3 py-2 text-xs" />
+                                                        <p className="text-[10px] text-gray-500 leading-snug">Person icon. The model wearing the piece.</p>
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Cloth only</p>
+                                                        <Input name="image_garment" type="file" accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50 px-3 py-2 text-xs" />
+                                                        <p className="text-[10px] text-gray-500 leading-snug">Shirt icon. The garment by itself, no model.</p>
+                                                    </div>
+                                                </div>
                                                 <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/10 bg-primary/[0.04] px-4 py-3">
                                                     <div className="flex gap-2 min-w-0">
                                                         <Sparkles size={16} className="text-primary shrink-0 mt-0.5" />
                                                         <div>
-                                                            <p className="text-xs font-bold text-gray-800">Enhance images (free)</p>
+                                                            <p className="text-xs font-bold text-gray-800">Lift the cloth off its background</p>
                                                             <p className="text-[10px] text-gray-500 leading-snug mt-0.5">
-                                                                Removes busy backgrounds in the browser — no AI subscription. First use downloads a small model.
+                                                                Optional, and only for the cloth-only photo. The model photo is kept as you upload it.
                                                             </p>
                                                         </div>
                                                     </div>
@@ -1045,17 +1057,33 @@ const Admin = () => {
                                                 </div>
                                             </div>
                                         </div>
-                                        <div className="space-y-2">
-                                            <Label className="text-[10px] uppercase font-bold text-gray-400">Product Images</Label>
-                                            <Input name="images" type="file" multiple accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50" />
-                                            <p className="text-[9px] text-gray-400 italic">Leave empty to keep existing images.</p>
+                                        <div className="space-y-3">
+                                            <Label className="text-[10px] uppercase font-bold text-gray-400">Photos</Label>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div className="space-y-1.5">
+                                                    <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">On the model</p>
+                                                    {editingProduct?.images?.[0] && (
+                                                        <img src={mediaUrl(editingProduct.images[0])} alt="" className="h-28 w-full rounded-lg object-cover bg-gray-100" />
+                                                    )}
+                                                    <Input name="image_model" type="file" accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50 text-xs" />
+                                                    <p className="text-[10px] text-gray-500">Leave empty to keep the current model photo.</p>
+                                                </div>
+                                                <div className="space-y-1.5">
+                                                    <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Cloth only</p>
+                                                    {editingProduct?.images?.[1] && (
+                                                        <img src={mediaUrl(editingProduct.images[1])} alt="" className="h-28 w-full rounded-lg object-cover bg-gray-100" />
+                                                    )}
+                                                    <Input name="image_garment" type="file" accept="image/*" className="h-12 rounded-xl border-gray-100 bg-gray-50 text-xs" />
+                                                    <p className="text-[10px] text-gray-500">Leave empty to keep the current cloth photo.</p>
+                                                </div>
+                                            </div>
                                             <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/10 bg-primary/[0.04] px-4 py-3">
                                                 <div className="flex gap-2 min-w-0">
                                                     <Sparkles size={16} className="text-primary shrink-0 mt-0.5" />
                                                     <div>
-                                                        <p className="text-xs font-bold text-gray-800">Enhance new images (free)</p>
+                                                        <p className="text-xs font-bold text-gray-800">Lift the new cloth photo off its background</p>
                                                         <p className="text-[10px] text-gray-500 leading-snug mt-0.5">
-                                                            Only applies to newly uploaded files. Removes background with free on-device AI.
+                                                            Optional. Only the newly uploaded cloth-only photo is changed.
                                                         </p>
                                                     </div>
                                                 </div>

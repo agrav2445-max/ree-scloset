@@ -1,5 +1,5 @@
 
-const API_URL = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:5000/api';
+import { API_URL } from "./media";
 
 const getHeaders = () => {
     const headers: Record<string, string> = {

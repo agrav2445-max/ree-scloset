@@ -2,25 +2,39 @@
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useStore } from "@/hooks/use-store";
-import { Heart, Trash2, CalendarCheck } from "lucide-react";
+import { Trash2, CalendarCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
 
 import { useERPStore } from "@/hooks/use-erp-store";
 import { useMemo } from "react";
-import { mediaUrl } from "@/lib/media";
+import { mediaUrl, mediaUrls } from "@/lib/media";
+import ProductHoverImage from "@/components/ProductHoverImage";
+import { products as catalog } from "@/data/products";
+import { formatETB } from "@/lib/money";
 
 const Favorites = () => {
     const { favorites, toggleFavorite, reserveProduct } = useStore();
     const erp = useERPStore();
 
     const collection = useMemo(() => {
-        return erp.products.map(p => ({
+        if (erp.products.length === 0) {
+            return catalog.map((p) => ({
+                id: p.id,
+                name: p.name,
+                price: p.price,
+                image: p.image,
+                images: p.images?.length ? p.images : [p.image],
+                category: p.category,
+            }));
+        }
+        return erp.products.map((p) => ({
             id: p.id,
             name: p.name,
             price: p.selling_price,
             image: mediaUrl(p.images?.[0]),
+            images: mediaUrls(p.images),
             category: p.category_id,
         }));
     }, [erp.products]);
@@ -56,13 +70,17 @@ const Favorites = () => {
                             {favoriteProducts.map((product) => (
                                 <div key={product.id} className="flex flex-col md:flex-row gap-6 p-6 bg-background border border-primary/10 hover:border-primary/30 transition-all duration-500 group">
                                     <div className="w-full md:w-48 h-64 md:h-48 overflow-hidden">
-                                        <img src={product.image} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                                        <ProductHoverImage
+                                            images={product.images?.length ? product.images : [product.image]}
+                                            alt={product.name}
+                                            className="h-full w-full"
+                                        />
                                     </div>
                                     <div className="flex-grow flex flex-col justify-between py-2">
                                         <div>
                                             <span className="text-primary font-body text-[10px] tracking-widest uppercase mb-1 block">{product.category}</span>
                                             <h3 className="font-display text-2xl font-light mb-1">{product.name}</h3>
-                                            <p className="text-lg font-body text-primary/70">${product.price}.00</p>
+                                            <p className="text-lg font-body text-primary/70">{formatETB(product.price)}</p>
                                         </div>
                                         <div className="flex flex-wrap gap-4 mt-6">
                                             <Button

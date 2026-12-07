@@ -1,100 +1,104 @@
-
-import { Instagram, Facebook, Heart, MapPin, Phone } from "lucide-react";
 import { Link } from "react-router-dom";
-import logo from "@/assets/logo.png";
 
 const Footer = () => (
-  <footer className="bg-foreground text-background">
-    {/* Main footer */}
-    <div className="container py-16">
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-10">
+  <footer className="border-t border-border bg-background">
+    <div className="mx-auto grid max-w-[1440px] gap-12 px-5 py-16 md:grid-cols-12 md:px-10">
+      <div className="md:col-span-4">
+        <p className="font-display text-4xl text-foreground">Ree's Closet</p>
+        <p className="mt-4 max-w-xs font-body text-sm leading-relaxed text-muted-foreground">
+          Luxury evening wear and accessories for your most memorable moments.
+        </p>
+      </div>
 
-
-
-        {/* Brand */}
-        <div className="md:col-span-4">
-          <img src={logo} alt="Rina's Closet" className="h-16 w-auto mb-5 rounded-full brightness-110" />
-          <div className="space-y-3">
-            <div className="flex items-start gap-3">
-              <MapPin size={16} className="text-primary mt-1 flex-shrink-0" />
-              <p className="font-body text-sm text-background/50 leading-relaxed">
-                Bole Welo Sefer, Garad City Center ground floor, Addis Ababa
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <Phone size={16} className="text-primary flex-shrink-0" />
-              <p className="font-body text-sm text-background/50">
-                +251 98 487 0000
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4 mt-8">
-            {[Instagram, Facebook].map((Icon, i) => (
-              <a
-                key={i}
-                href="#"
-                className="w-10 h-10 border border-background/20 flex items-center justify-center text-background/50 hover:text-primary hover:border-primary transition-all duration-300"
-              >
-                <Icon size={18} strokeWidth={1.5} />
-              </a>
-            ))}
-          </div>
-        </div>
-
-        {/* Links */}
-        <div className="md:col-span-2">
-          <h4 className="font-display text-lg mb-5 text-background/90 uppercase tracking-widest">Shop</h4>
-          {["New Arrivals", "Best Sellers", "Evening Wear", "Casual"].map((l) => (
-            <Link key={l} to="/shop" className="block font-body text-[13px] text-background/40 hover:text-primary transition-colors mb-2.5">
-              {l}
-            </Link>
+      <nav className="md:col-span-2" aria-label="Shop">
+        <h2 className="font-body text-[11px] uppercase tracking-[0.22em] text-primary">Shop</h2>
+        <ul className="mt-4 space-y-2.5">
+          {[
+            ["Evening gowns", "/shop"],
+            ["Accessories", "/shop"],
+            ["New arrivals", "/shop"],
+            ["Best sellers", "/#bestsellers"],
+          ].map(([label, href]) => (
+            <li key={label}>
+              <Link to={href} className="font-body text-sm text-foreground/80 hover:text-foreground">
+                {label}
+              </Link>
+            </li>
           ))}
-        </div>
-        <div className="md:col-span-2">
-          <h4 className="font-display text-lg mb-5 text-background/90 uppercase tracking-widest">Company</h4>
-          <Link to="/contact" className="block font-body text-[13px] text-background/40 hover:text-primary transition-colors mb-2.5">
-            Contact Us
-          </Link>
-          <Link to="/favorites" className="block font-body text-[13px] text-background/40 hover:text-primary transition-colors mb-2.5">
-            Wishlist
-          </Link>
-          <Link to="/reservations" className="block font-body text-[13px] text-background/40 hover:text-primary transition-colors mb-2.5">
-            Reservations
-          </Link>
-          <Link to="/admin" className="block font-body text-[13px] text-background/40 hover:text-primary transition-colors mb-2.5">
-            Admin Dashboard
-          </Link>
-        </div>
+        </ul>
+      </nav>
 
-        {/* Newsletter mini */}
-        <div className="md:col-span-4">
-          <h4 className="font-display text-lg mb-5 text-background/90 uppercase tracking-widest text-primary/80 italic">A Legacy of Elegance</h4>
-          <p className="font-body text-[13px] text-background/40 mb-6 leading-relaxed italic">
-            "Beauty begins the moment you decide to be yourself." — Coco Chanel
+      <nav className="md:col-span-2" aria-label="Visit">
+        <h2 className="font-body text-[11px] uppercase tracking-[0.22em] text-primary">Visit</h2>
+        <ul className="mt-4 space-y-2.5">
+          <li>
+            <Link to="/#about" className="font-body text-sm text-foreground/80 hover:text-foreground">
+              About
+            </Link>
+          </li>
+          <li>
+            <Link to="/contact" className="font-body text-sm text-foreground/80 hover:text-foreground">
+              Contact
+            </Link>
+          </li>
+          <li>
+            <Link to="/reservations" className="font-body text-sm text-foreground/80 hover:text-foreground">
+              Reservations
+            </Link>
+          </li>
+          <li>
+            <Link to="/account" className="font-body text-sm text-foreground/80 hover:text-foreground">
+              Account
+            </Link>
+          </li>
+        </ul>
+      </nav>
+
+      <div className="md:col-span-4">
+        <h2 className="font-body text-[11px] uppercase tracking-[0.22em] text-primary">Atelier</h2>
+        <address className="mt-4 space-y-2 font-body text-sm not-italic leading-relaxed text-foreground/80">
+          <p>Bole Welo Sefer, Garad City Center, Ground Floor, Addis Ababa</p>
+          <p>
+            <a href="tel:+251984870000" className="hover:text-foreground">
+              +251 98 487 0000
+            </a>
           </p>
-          <form onSubmit={(e) => e.preventDefault()} className="flex border border-background/20 group focus-within:border-primary transition-colors">
-            <input
-              type="email"
-              placeholder="Join our private list"
-              className="flex-1 bg-transparent font-body text-sm py-3 px-4 outline-none text-background/80 placeholder:text-background/30"
-            />
-            <button className="px-5 text-background/60 hover:text-primary transition-colors border-l border-background/20 text-sm">
-              →
-            </button>
-          </form>
+          <p>
+            <a href="mailto:contact@rinascloset.com" className="hover:text-foreground">
+              contact@rinascloset.com
+            </a>
+          </p>
+        </address>
+        <div className="mt-5 flex gap-5">
+          <a
+            href="https://wa.me/251984870000"
+            className="font-body text-[12px] uppercase tracking-[0.16em] text-foreground underline decoration-primary/50 underline-offset-4"
+          >
+            WhatsApp
+          </a>
+          <a
+            href="https://www.instagram.com/rinascloset/"
+            className="font-body text-[12px] uppercase tracking-[0.16em] text-foreground underline decoration-primary/50 underline-offset-4"
+          >
+            Instagram
+          </a>
         </div>
       </div>
     </div>
 
-    {/* Bottom bar */}
-    <div className="border-t border-background/10">
-      <div className="container py-6 flex flex-col md:flex-row items-center justify-between gap-4">
-        <p className="font-body text-[11px] text-background/30 tracking-widest uppercase">
-          © 2026 Rina's Closet • Ethiopia
-        </p>
-        <p className="font-body text-[11px] text-background/30 tracking-widest uppercase flex items-center gap-1.5 group">
-          Curated with <Heart size={10} className="text-primary group-hover:scale-125 transition-transform" fill="currentColor" /> for the modern woman
-        </p>
+    <div className="border-t border-border">
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-5 py-6 md:flex-row md:items-center md:justify-between md:px-10">
+        <p className="font-body text-[12px] text-muted-foreground">© 2026 Ree's Closet, Addis Ababa</p>
+        <ul className="flex items-center gap-3" aria-label="Payment methods">
+          {["Visa", "Mastercard", "Cash"].map((method) => (
+            <li
+              key={method}
+              className="border border-border px-2.5 py-1 font-body text-[10px] uppercase tracking-[0.14em] text-foreground/70"
+            >
+              {method}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   </footer>

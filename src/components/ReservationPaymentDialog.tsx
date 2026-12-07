@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mediaUrl } from "@/lib/media";
+import { formatETB } from "@/lib/money";
 import { Upload, X } from "lucide-react";
 
 export type PaymentDialogMode = "partial" | "settle";
@@ -113,11 +114,11 @@ export default function ReservationPaymentDialog({
             return;
         }
         if (price > 0 && paid + parsedAmount > price + 0.009) {
-            setError(`Amount is too high. Balance due is $${due.toFixed(2)}.`);
+            setError(`Amount is too high. Balance due is ${formatETB(due)}.`);
             return;
         }
         if (finalize && price > 0 && parsedAmount + 0.009 < due) {
-            setError(`To close the sale, collect the full balance of $${due.toFixed(2)}.`);
+            setError(`To close the sale, collect the full balance of ${formatETB(due)}.`);
             return;
         }
 
@@ -153,16 +154,16 @@ export default function ReservationPaymentDialog({
                 <div className="rounded-xl border border-border/60 bg-muted/30 p-4 space-y-2 text-sm">
                     <div className="flex justify-between">
                         <span className="text-muted-foreground">Selling price</span>
-                        <span className="font-semibold tabular-nums">${price.toFixed(2)}</span>
+                        <span className="font-semibold tabular-nums">{formatETB(price)}</span>
                     </div>
                     <div className="flex justify-between">
                         <span className="text-muted-foreground">Already paid</span>
-                        <span className="font-semibold tabular-nums text-emerald-600">${paid.toFixed(2)}</span>
+                        <span className="font-semibold tabular-nums text-emerald-600">{formatETB(paid)}</span>
                     </div>
                     <div className="flex justify-between border-t border-border/50 pt-2">
                         <span className="font-medium">Balance due</span>
                         <span className={`font-bold tabular-nums ${due > 0 ? "text-amber-600" : "text-emerald-600"}`}>
-                            ${due.toFixed(2)}
+                            {formatETB(due)}
                         </span>
                     </div>
                 </div>
@@ -195,7 +196,7 @@ export default function ReservationPaymentDialog({
                             />
                             {finalize && due > 0 && (
                                 <p className="text-[11px] text-muted-foreground">
-                                    Defaults to the remaining ${due.toFixed(2)}. Change only if collecting a different amount before closing.
+                                    Defaults to the remaining {formatETB(due)}. Change only if collecting a different amount before closing.
                                 </p>
                             )}
                         </div>
@@ -273,7 +274,7 @@ export default function ReservationPaymentDialog({
                             ? "Saving…"
                             : finalize
                                 ? due > 0
-                                    ? `Collect $${(Number(amount) || due).toFixed(2)} & close`
+                                    ? `Collect ${formatETB(Number(amount) || due)} & close`
                                     : "Finalize sale"
                                 : "Save payment"}
                     </Button>

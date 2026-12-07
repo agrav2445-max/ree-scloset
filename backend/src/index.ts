@@ -19,7 +19,11 @@ dotenv.config({ path: path.join(__dirname, '../../.env.local'), override: true }
 dotenv.config({ path: path.join(__dirname, '../../.env'), override: true });
 
 const app = express();
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+    datasources: {
+        db: { url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL },
+    },
+});
 const PORT = Number(process.env.PORT) || 5000;
 const JWT_SECRET = process.env.JWT_SECRET || 'rina-secret-key-12345';
 const FRONTEND_ORIGINS = (process.env.FRONTEND_ORIGIN || '')
@@ -968,7 +972,7 @@ app.patch('/api/reservations/:id', authenticate, async (req, res) => {
             }
 
             return updated;
-        });
+        }, { maxWait: 15000, timeout: 30000 });
         res.json(result);
 
         if (status === 'completed' || status === 'confirmed_paid_fully') {
@@ -1358,3 +1362,5 @@ app.post('/api/orders', authenticate, async (req, res) => {
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`ERP Backend listening on 0.0.0.0:${PORT}`);
 });
+
+export default app;
