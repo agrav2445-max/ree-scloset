@@ -1,5 +1,5 @@
-import ClosetLanding from "@/components/closet/ClosetLanding";
+import MaisonLanding from "@/components/maison/MaisonLanding";
 
-const Index = () => <ClosetLanding />;
+const Index = () => <MaisonLanding />;
 
 export default Index;
